@@ -5,7 +5,7 @@
 // Recognition must run on the device: Chrome 139+ supports this with processLocally once the language
 // pack is installed. Where that isn't possible we report voice commands as unavailable rather than
 // letting the browser send audio to a server. Hands-free only listens while an adult arrest is active.
-import { afterWakeWord, VOICE_VOCABULARY, type WakeWord } from "@/lib/voiceCommands";
+import { afterWakeWord, parseVoiceCommand, VOICE_VOCABULARY, type WakeWord } from "@/lib/voiceCommands";
 
 const LANG = "en-GB";
 
@@ -17,6 +17,7 @@ interface LocalSpeechRecognition extends EventTarget {
   interimResults: boolean;
   continuous: boolean;
   processLocally: boolean;
+  maxAlternatives: number;
   phrases?: unknown;
   start(): void;
   stop(): void;
@@ -75,13 +76,17 @@ class VoiceCommandListener {
   private listeners = new Set<() => void>();
 
   private recognition: LocalSpeechRecognition | null = null;
-  private onPushToTalkFinish: ((transcript: string) => void) | null = null;
+  // What was heard, best first; the rest are the recogniser's other readings of the same words.
+  private onPushToTalkFinish: ((candidates: string[]) => void) | null = null;
+  private candidates: string[] = [];
   private finishTimer: ReturnType<typeof setTimeout> | null = null;
   private wakeWord: WakeWord = "scribe";
-  private onHandsFreeCommand: ((command: string) => void) | null = null;
+  private onHandsFreeCommand: ((candidates: string[]) => void) | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
-  private pendingCommand = "";
+  private pendingCommands: string[] = [];
+  // However much talk there is nearby, a command doesn't stay open for ever.
+  private latestEnd = Infinity;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -103,8 +108,12 @@ class VoiceCommandListener {
     if (this.state.isPushToTalkActive) return false;
     this.pauseHandsFree();
     this.update({ transcript: "" });
+    this.candidates = [];
     const started = this.startRecognition(
-      (text) => this.update({ transcript: text }),
+      (candidates) => {
+        this.candidates = candidates;
+        this.update({ transcript: candidates[0] });
+      },
       () => this.finishPushToTalk(),
     );
     if (!started) {
@@ -116,7 +125,7 @@ class VoiceCommandListener {
   }
 
   // Called when the ring is released; the final words arrive shortly after.
-  stopPushToTalk(onFinish: (transcript: string) => void) {
+  stopPushToTalk(onFinish: (candidates: string[]) => void) {
     if (!this.state.isPushToTalkActive) return;
     this.onPushToTalkFinish = onFinish;
     this.recognition?.stop();
@@ -128,7 +137,7 @@ class VoiceCommandListener {
     if (!this.state.isPushToTalkActive) return;
     if (this.finishTimer) clearTimeout(this.finishTimer);
     this.finishTimer = null;
-    const heard = this.state.transcript;
+    const heard = this.candidates;
     this.update({ isPushToTalkActive: false });
     this.stopRecognition();
     const callback = this.onPushToTalkFinish;
@@ -139,7 +148,7 @@ class VoiceCommandListener {
 
   // Hands-free
 
-  startHandsFree(wakeWord: WakeWord, onCommand: (command: string) => void) {
+  startHandsFree(wakeWord: WakeWord, onCommand: (candidates: string[]) => void) {
     this.onHandsFreeCommand = onCommand;
     if (this.state.isHandsFreeActive && wakeWord === this.wakeWord) return;
     this.wakeWord = wakeWord;
@@ -173,7 +182,7 @@ class VoiceCommandListener {
   private beginHandsFreeSession() {
     this.resetHandsFreeState();
     const started = this.startRecognition(
-      (text) => this.handleHandsFree(text),
+      (candidates) => this.handleHandsFree(candidates),
       () => {
         // Chrome ends continuous recognition after silence; start listening again.
         if (this.state.heardWakeWord) {
@@ -186,32 +195,54 @@ class VoiceCommandListener {
     );
     // Try again shortly if it couldn't start (e.g. the microphone was busy); otherwise keep each
     // session short so the transcript never grows long.
-    this.restartTimer = setTimeout(
-      () => {
-        if (this.state.heardWakeWord) return;
-        this.stopRecognition();
-        this.resumeHandsFree();
-      },
-      started ? 45_000 : 2_000,
-    );
+    this.scheduleRestart(started ? 45_000 : 2_000);
   }
 
-  private handleHandsFree(text: string) {
-    this.update({ transcript: text });
-    const command = afterWakeWord(text, this.wakeWord);
-    if (command === null) return;
-    this.pendingCommand = command;
-    if (!this.state.heardWakeWord) this.update({ heardWakeWord: true });
-    // Act once the speaker pauses; a longer wait if nothing has followed the wake word yet.
+  private scheduleRestart(ms: number) {
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => {
+      if (this.state.heardWakeWord) return;
+      this.stopRecognition();
+      this.resumeHandsFree();
+    }, ms);
+  }
+
+  private handleHandsFree(candidates: string[]) {
+    const changed = candidates[0] !== this.state.transcript;
+    this.update({ transcript: candidates[0] });
+    const commands = candidates.flatMap((c) => afterWakeWord(c, this.wakeWord) ?? []);
+    // Waking needs the recogniser's best reading; once awake, any reading with the wake word will do.
+    if (afterWakeWord(candidates[0], this.wakeWord) === null && !(this.state.heardWakeWord && commands.length > 0)) {
+      // The recogniser thought better of it ("Scribe" became "describe"): nothing was said to eResus.
+      if (this.state.heardWakeWord) {
+        if (this.silenceTimer) clearTimeout(this.silenceTimer);
+        this.silenceTimer = null;
+        this.pendingCommands = [];
+        this.update({ heardWakeWord: false });
+        this.scheduleRestart(45_000);
+      }
+      return;
+    }
+    // Recognisers also repeat results with nothing new in them, which mustn't keep it waiting.
+    if (!changed && this.state.heardWakeWord) return;
+    this.pendingCommands = commands.filter(Boolean);
+    if (!this.state.heardWakeWord) {
+      this.latestEnd = Date.now() + 12_000;
+      this.update({ heardWakeWord: true });
+    }
+    // Act once the speaker pauses. Longer if nothing has followed the wake word yet, or if what has arrived
+    // isn't a command so far ("patient is…"), as words often arrive a second or more after they're said.
+    const command = this.pendingCommands[0];
+    const wait = !command ? 5000 : parseVoiceCommand(command).reason === "nothing" ? 3000 : 1800;
     if (this.silenceTimer) clearTimeout(this.silenceTimer);
-    this.silenceTimer = setTimeout(() => this.deliverHandsFreeCommand(), command ? 1200 : 4000);
+    this.silenceTimer = setTimeout(() => this.deliverHandsFreeCommand(), Math.max(0, Math.min(wait, this.latestEnd - Date.now())));
   }
 
   private deliverHandsFreeCommand() {
-    const command = this.pendingCommand;
+    const commands = this.pendingCommands;
     this.stopRecognition();
     this.resetHandsFreeState();
-    if (command) this.onHandsFreeCommand?.(command);
+    if (commands.length > 0) this.onHandsFreeCommand?.(commands);
     this.resumeHandsFree();
   }
 
@@ -220,13 +251,13 @@ class VoiceCommandListener {
     if (this.restartTimer) clearTimeout(this.restartTimer);
     this.silenceTimer = null;
     this.restartTimer = null;
-    this.pendingCommand = "";
+    this.pendingCommands = [];
     if (this.state.heardWakeWord) this.update({ heardWakeWord: false });
   }
 
   // Recognition
 
-  private startRecognition(onText: (text: string) => void, onEnd: () => void): boolean {
+  private startRecognition(onHeard: (candidates: string[]) => void, onEnd: () => void): boolean {
     const Recognition = recognitionClass();
     if (!Recognition) return false;
     this.stopRecognition();
@@ -236,6 +267,7 @@ class VoiceCommandListener {
     recognition.interimResults = true;
     recognition.continuous = true;
     recognition.processLocally = true;
+    recognition.maxAlternatives = 5;
     // Contextual biasing where supported; ignored elsewhere.
     try {
       const Phrase = (window as unknown as { SpeechRecognitionPhrase?: new (p: string, boost: number) => unknown })
@@ -246,11 +278,12 @@ class VoiceCommandListener {
     }
 
     recognition.onresult = (event: any) => {
-      const text = Array.from(event.results as ArrayLike<any>)
-        .map((result) => result[0]?.transcript ?? "")
-        .join(" ")
-        .trim();
-      onText(text);
+      const results = Array.from(event.results as ArrayLike<any>);
+      const best = results.map((result) => result[0]?.transcript ?? "");
+      const latest = results[results.length - 1];
+      const join = (last: string) => [...best.slice(0, -1), last].join(" ").trim();
+      const readings = Array.from((latest ?? []) as ArrayLike<any>).map((a) => join(a?.transcript ?? ""));
+      onHeard([...new Set([join(best[best.length - 1] ?? ""), ...readings])]);
     };
     recognition.onerror = () => onEnd();
     recognition.onend = () => onEnd();

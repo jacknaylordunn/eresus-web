@@ -103,8 +103,8 @@ import { QRCodeSVG } from "qrcode.react";
 import NewbornLifeSupport from "./NewbornLifeSupport";
 import VoicePromptButton from "./VoicePromptButton";
 import { adrenalineDismissal, drugPrompts, promptHidesAfterAnalysis } from "@/lib/drugPrompts";
-import { drugEntry, loggedAt, repeatCheck, voiceRepeatRefusal } from "@/lib/repeatCheck";
-import { formatNumber, parseVoiceCommand, type GivenItem, type VoiceAction, type VoiceTime, type WakeWord } from "@/lib/voiceCommands";
+import { ADRENALINE_AFTER_ROSC, drugEntry, FLUIDS_AND_BLOOD, loggedAt, repeatCheck, voiceRepeatRefusal, wasShockLogged } from "@/lib/repeatCheck";
+import { formatNumber, interpretVoice, saysDose, saysShockDelivered, type GivenItem, type VoiceAction, type VoiceTime, type WakeWord } from "@/lib/voiceCommands";
 import {
   checkVoiceCommandAvailability,
   installVoiceCommandLanguage,
@@ -1795,6 +1795,8 @@ const useArrestViewModel = () => {
   const deliverShock = (energy: string | null = null) => {
     saveUndoState();
     setShockCount((c) => c + 1);
+    // A shock means a shockable rhythm, whatever was logged before it.
+    setLastRhythmNonShockable(false);
     setHideAdrenalinePrompt(false);
     setHideAmiodaronePrompt(false);
     const energyText = energy ? ` (${energy})` : "";
@@ -3909,11 +3911,14 @@ const DosageEntryModal: React.FC<{
   } = useArrest();
   const [age, setAge] = useState<PatientAgeCategory>(patientAgeCategory || PatientAgeCategory.Adult);
   const [manualAmount, setManualAmount] = useState("");
-  const [manualUnit, setManualUnit] = useState("mg");
+  const [manualUnit, setManualUnit] = useState(
+    drug.type === "other" && (drug.name === "Sodium chloride 0.9%" || FLUIDS_AND_BLOOD.has(drug.name)) ? "ml" : "mg",
+  );
   // A second tap while the dialog is closing would log the dose twice.
   const didConfirmRef = useRef(false);
 
-  const onConfirm = (dosage: string, ageVal: PatientAgeCategory | null) => {
+  // No dose: the drug is logged on its own.
+  const onConfirm = (dosage: string | null, ageVal: PatientAgeCategory | null) => {
     if (didConfirmRef.current) return;
     didConfirmRef.current = true;
     if (ageVal) {
@@ -4064,6 +4069,9 @@ const DosageEntryModal: React.FC<{
             />
           </div>
         )}
+        <button onClick={() => onConfirm(null, null)} className="py-3 font-semibold text-tone-accent">
+          Log without dose
+        </button>
       </div>
     </Modal>
   );
@@ -4565,7 +4573,7 @@ const useVoiceCommandsAvailable = () => {
 
 // Press and hold to speak, then let go (matches iOS). Only a deliberate hold turns the microphone on,
 // never a tap or a brush.
-const usePushToTalk = (onVoiceTranscript: ((transcript: string) => void) | undefined, label: string) => {
+const usePushToTalk = (onVoiceTranscript: ((candidates: string[]) => void) | undefined, label: string) => {
   const voiceAvailable = useVoiceCommandsAvailable() && onVoiceTranscript !== undefined;
   const [isPressed, setIsPressed] = useState(false);
   // Set once the hold has lasted long enough, whether or not the recogniser starts, so the ring always changes
@@ -4615,7 +4623,7 @@ const usePushToTalk = (onVoiceTranscript: ((transcript: string) => void) | undef
 };
 
 // Holding anywhere on the ring is push-to-talk: speak, then let go (matches iOS).
-const CPRTimerView: React.FC<{ onVoiceTranscript?: (transcript: string) => void }> = ({ onVoiceTranscript }) => {
+const CPRTimerView: React.FC<{ onVoiceTranscript?: (candidates: string[]) => void }> = ({ onVoiceTranscript }) => {
   const { cprTime, rhythmCheckOverdue, uiState } = useArrest();
   const isDue = rhythmCheckOverdue !== null;
   // During a rhythm check the cycle stands still until a shock or a non-shockable rhythm restarts it.
@@ -4996,7 +5004,7 @@ const ActiveArrestContentView: React.FC<{
   onLogLidocaine: () => void;
   onShowTOR: () => void;
   onShowTrauma: () => void;
-  onVoiceTranscript?: (transcript: string) => void;
+  onVoiceTranscript?: (candidates: string[]) => void;
 }> = (props) => {
   const {
     cprTime,
@@ -5140,7 +5148,7 @@ const RoscView: React.FC<{
   onShowPdf: (pdf: PDFIdentifiable) => void;
   onOpenDrugs: (focus: DrugGroupKind | null) => void;
   onShowEtco2: () => void;
-  onVoiceTranscript?: (transcript: string) => void;
+  onVoiceTranscript?: (candidates: string[]) => void;
   // A common post-ROSC drug, checked for a repeat like any other. The dose is null when dose prompts are off:
   // the drug is logged on the tap, like every other drug.
   onQuickDrug: (name: string, dose: string | null) => void;
@@ -6021,14 +6029,15 @@ const ArrestView: React.FC<{
     }
   };
 
-  const handleConfirmDrug = (confirmed: boolean) => {
+  const handleConfirmDrug = (confirmed: boolean, withDose = true) => {
     if (drugConfirmation && confirmed) {
+      const dose = withDose ? drugConfirmation.dose : null;
       switch (drugConfirmation.drug.type) {
         case "adrenaline":
-          viewModel.logAdrenaline(drugConfirmation.dose);
+          viewModel.logAdrenaline(dose);
           break;
         case "amiodarone":
-          viewModel.logAmiodarone(drugConfirmation.dose);
+          viewModel.logAmiodarone(dose);
           break;
       }
     } else if (drugConfirmation) {
@@ -6049,13 +6058,16 @@ const ArrestView: React.FC<{
 
   // Voice commands
   // undoDepth: Undo goes back to here, reversing everything from that one phrase.
-  const [voiceFeedback, setVoiceFeedback] = useState<{ id: number; message: string; succeeded: boolean; undoDepth: number | null } | null>(
+  const [voiceFeedback, setVoiceFeedback] = useState<{ id: number; message: string; succeeded: boolean; undoDepth: number | null; offersROSC: boolean } | null>(
     null,
   );
+  const lastVoiceTimeAddedRef = useRef({ at: 0, offset: 0 });
   // A phrase can hold several actions ("rhythm check VF shock delivered"). They run one per render so
   // each sees the state the previous one left, exactly as separate taps would.
   const [voiceRun, setVoiceRun] = useState<{
     heard: string;
+    transcript: string;
+    saysShockDelivered: boolean;
     actions: VoiceAction[];
     index: number;
     // A handover's "started" runs first and can move the clock, so the spoken time is read after it.
@@ -6096,17 +6108,17 @@ const ArrestView: React.FC<{
   }, [viewModel.isTraumaArrest]);
 
   const bannerTouch = useRef<{ x: number; y: number } | null>(null);
-  const showVoiceFeedback = (message: string, succeeded: boolean, undoDepth: number | null = null) => {
+  const showVoiceFeedback = (message: string, succeeded: boolean, undoDepth: number | null = null, offersROSC = false) => {
     const id = Date.now();
-    setVoiceFeedback({ id, message, succeeded, undoDepth });
+    setVoiceFeedback({ id, message, succeeded, undoDepth, offersROSC });
     // Long enough to read and reach Undo mid-compressions, then out of the way; a tap or swipe clears it sooner.
-    const ms = undoDepth !== null ? 10000 : succeeded ? 5000 : 8000;
+    const ms = undoDepth !== null || offersROSC ? 10000 : succeeded ? 5000 : 8000;
     setTimeout(() => setVoiceFeedback((current) => (current?.id === id ? null : current)), ms);
   };
 
-  const handleVoiceTranscript = (transcript: string) => {
-    const heard = transcript ? `Heard “${transcript}”.` : "Nothing heard.";
-    const parse = parseVoiceCommand(transcript);
+  const handleVoiceTranscript = (candidates: string[]) => {
+    const { heard: transcript, parse, takenAs } = interpretVoice(candidates);
+    const heard = !transcript ? "Nothing heard." : `Heard “${transcript}”${takenAs ? `, taken as “${takenAs}”` : ""}.`;
 
     if (parse.reason) {
       navigator.vibrate?.([30, 50, 30]);
@@ -6119,14 +6131,20 @@ const ArrestView: React.FC<{
         downtime:
           "Downtime before arrival isn't recorded. To set the clock, say when the arrest was confirmed, e.g. “resus started 10 minutes ago”.",
         countUnclear: "For shocks or drugs given before eResus, say so, e.g. “2 shocks before eResus”; nothing logged.",
+        roscUnclear: "Not logged. Was that ROSC?",
       }[parse.reason];
-      showVoiceFeedback(`${heard} ${explanation}`, false);
+      const canOfferROSC = parse.reason === "roscUnclear" && viewModel.arrestState === ArrestState.Active && !viewModel.isTimerPaused;
+      showVoiceFeedback(`${heard} ${explanation}`, false, null, canOfferROSC);
       return;
     }
 
     setVoiceRun({
       heard,
-      actions: parse.actions,
+      transcript,
+      // Only the recogniser's best reading can say a shock was delivered with no rhythm logged.
+      saysShockDelivered: takenAs === null && saysShockDelivered(transcript),
+      // A re-arrest first, so a drug said with it is an arrest dose.
+      actions: [...parse.actions.filter((a) => a.type === "rearrest"), ...parse.actions.filter((a) => a.type !== "rearrest")],
       index: 0,
       spokenTime: parse.time,
       time: null,
@@ -6145,7 +6163,7 @@ const ArrestView: React.FC<{
     const action = voiceRun.actions[voiceRun.index];
     if (action && !voiceRun.stoppedBecause) {
       // History entries sit at the moment eResus was started; only what happened since takes the spoken time.
-      if (!["started", "given", "earlierRhythm"].includes(action.type) && voiceRun.spokenTime) {
+      if (!["started", "addTime", "given", "earlierRhythm"].includes(action.type) && voiceRun.spokenTime) {
         const time = viewModel.arrestTime(voiceRun.spokenTime);
         setVoiceRun(
           time === null
@@ -6154,7 +6172,7 @@ const ArrestView: React.FC<{
         );
         return;
       }
-      const result = performVoiceAction(action, voiceRun.time);
+      const result = performVoiceAction(action, voiceRun.time, voiceRun.transcript, voiceRun.saysShockDelivered);
       if (result === "continue") {
         setVoiceRun({ ...voiceRun });
       } else if ("skipped" in result) {
@@ -6198,6 +6216,8 @@ const ArrestView: React.FC<{
   const performVoiceAction = (
     action: VoiceAction,
     time: number | null,
+    transcript: string,
+    shockWasSaidDelivered: boolean,
   ): { summary: string; note?: string } | { failure: string } | { skipped: string } | "continue" => {
     const vm = viewModel;
     if (action.type === "undo") {
@@ -6206,7 +6226,9 @@ const ArrestView: React.FC<{
       return { summary: "undo" };
     }
     // Drugs, readings and interventions are also logged after ROSC; everything else needs an active arrest.
-    const worksAfterROSC = ["otherDrug", "observation", "procedure", "rearrest", "preAlert", "note", "patient"].includes(action.type);
+    const worksAfterROSC = ["drug", "otherDrug", "observation", "etco2", "airway", "access", "procedure", "rearrest", "preAlert", "note", "patient"].includes(action.type);
+    const isAfterROSC = vm.arrestState === ArrestState.Rosc;
+    if (isAfterROSC && !worksAfterROSC) return { failure: "The rest isn't logged by voice after ROSC." };
     const stateAllows = vm.arrestState === ArrestState.Active || (worksAfterROSC && vm.arrestState === ArrestState.Rosc);
     if (!stateAllows || vm.isTimerPaused) {
       return { failure: "Voice commands work during an active adult arrest." };
@@ -6227,6 +6249,29 @@ const ArrestView: React.FC<{
         return {
           summary: offset === 0 ? "arrest confirmed when eResus was started" : `arrest confirmed ~${offset / 60} min before eResus`,
         };
+      }
+      case "addTime": {
+        const { minutes, sinceConfirmed } = action;
+        if (!sinceConfirmed) {
+          return {
+            skipped: `Minutes not added: they may include downtime. If crew or CFR had confirmed the arrest, say “resus started ${minutes} minutes ago”.`,
+          };
+        }
+        // "Fifteen" and "fifty" sound alike, and these minutes count towards ToR.
+        if (minutes > 30) return { skipped: `${minutes} minutes not added: add more than 30 by hand.` };
+        // Unless it's been undone since.
+        const last = lastVoiceTimeAddedRef.current;
+        if (Date.now() - last.at < 60_000 && vm.timeOffset === last.offset) {
+          return { skipped: "Minutes were just added, so they weren't added twice." };
+        }
+        const offset = vm.timeOffset + minutes * 60;
+        let moved = false;
+        vm.performFromVoice(null, () => {
+          moved = vm.setTimeBeforeStart(offset);
+        });
+        if (!moved) return { failure: "Earlier entries are before that time; the clock wasn't changed." };
+        lastVoiceTimeAddedRef.current = { at: Date.now(), offset };
+        return { summary: `arrest confirmed by crew or CFR ~${offset / 60} min before eResus` };
       }
       case "given": {
         const { item, count } = action;
@@ -6261,7 +6306,24 @@ const ArrestView: React.FC<{
         return { summary: `${name} before eResus` };
       }
       case "drug": {
-        const { drug, dose } = action;
+        const { drug } = action;
+        // "Adrenaline 50" after ROSC is as likely micrograms, so a unit is never assumed there.
+        const dose =
+          drug === "adrenaline" && isAfterROSC && action.dose && !saysDose(action.dose, transcript) ? null : action.dose;
+        if (drug === "adrenaline" && isAfterROSC) {
+          // Not an arrest dose: it doesn't count as one or start the 3–5 minute clock.
+          if (time !== null && vm.roscTime !== null && time < vm.roscTime) {
+            return { failure: "That time is before ROSC, so it's an arrest dose; log it by hand." };
+          }
+          // The last arrest dose said again after ROSC isn't another one.
+          const repeat = voiceRefusal(ADRENALINE_AFTER_ROSC, time) ?? voiceRefusal("Adrenaline", time);
+          if (repeat) return { failure: repeat };
+          vm.performFromVoice(time, () => vm.logOtherDrug(ADRENALINE_AFTER_ROSC, dose, true));
+          return {
+            summary: dose ? `${ADRENALINE_AFTER_ROSC} ${dose}` : ADRENALINE_AFTER_ROSC,
+            note: "Not counted as an arrest dose." + (dose === "1 mg" ? " If re-arrested, log the re-arrest." : ""),
+          };
+        }
         const refusal = voiceRefusal(drug.charAt(0).toUpperCase() + drug.slice(1), time);
         if (refusal) return { failure: refusal };
         if (drug === "adrenaline") {
@@ -6275,7 +6337,7 @@ const ArrestView: React.FC<{
           vm.performFromVoice(time, () => vm.logLidocaine(dose, true));
         }
         const name = drug.charAt(0).toUpperCase() + drug.slice(1);
-        return { summary: dose ? `${name} ${dose}` : name, note: doseNote(drug, dose) ?? undefined };
+        return { summary: dose ? `${name} ${dose}` : name, note: isAfterROSC ? undefined : (doseNote(drug, dose) ?? undefined) };
       }
       case "otherDrug": {
         const { drug, dose } = action;
@@ -6338,10 +6400,19 @@ const ArrestView: React.FC<{
         return { summary: name };
       }
       case "shock": {
-        if (vm.uiState !== UIState.ShockAdvised) return { failure: "Log a shockable rhythm before a shock." };
+        // A shock that was given must be on the record, even if the rhythm wasn't logged first.
+        let note: string | undefined;
+        if (vm.uiState !== UIState.ShockAdvised) {
+          if (!shockWasSaidDelivered) return { skipped: "Log a shockable rhythm first, or say “shock delivered”." };
+          if (time !== null) return { failure: "No shockable rhythm at that time; log the shock by hand." };
+          if (wasShockLogged(vm.events, 90, Date.now() / 1000, vm.totalArrestTime)) {
+            return { skipped: "A shock was just logged, so it wasn't logged twice. For another, log the rhythm first." };
+          }
+          note = "No shockable rhythm was logged before it.";
+        }
         const shockNumber = vm.shockCount + 1;
         vm.performFromVoice(time, () => vm.deliverShock(action.energy));
-        return { summary: action.energy ? `shock ${shockNumber} ${action.energy}` : `shock ${shockNumber}` };
+        return { summary: action.energy ? `shock ${shockNumber} ${action.energy}` : `shock ${shockNumber}`, note };
       }
       case "rosc":
         vm.performFromVoice(time, vm.achieveROSC);
@@ -6402,7 +6473,7 @@ const ArrestView: React.FC<{
     !viewModel.isTimerPaused;
   useEffect(() => {
     if (shouldListenHandsFree) {
-      voiceCommandListener.startHandsFree(voiceWakeWord, (command) => handleVoiceTranscriptRef.current(command));
+      voiceCommandListener.startHandsFree(voiceWakeWord, (candidates) => handleVoiceTranscriptRef.current(candidates));
     } else {
       voiceCommandListener.stopHandsFree();
     }
@@ -6473,6 +6544,20 @@ const ArrestView: React.FC<{
               className="px-3 py-1.5 rounded-lg font-semibold bg-tone-accent text-tone-on-accent"
             >
               Undo
+            </button>
+          )}
+          {voiceFeedback.offersROSC && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (viewModel.arrestState !== ArrestState.Active || viewModel.isTimerPaused) return;
+                viewModel.performFromVoice(null, viewModel.achieveROSC);
+                // No Undo here: it would sit under a second tap. The Undo below does it.
+                showVoiceFeedback("Logged: ROSC.", true);
+              }}
+              className="px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap bg-tone-accent text-tone-on-accent"
+            >
+              Log ROSC
             </button>
           )}
         </div>
@@ -6552,7 +6637,7 @@ const ArrestView: React.FC<{
                 title="Cancel"
                 backgroundColor="bg-gray-200 dark:bg-gray-700"
                 foregroundColor="text-gray-800 dark:text-gray-200"
-                onClick={() => handleConfirmDrug(false)}
+                onClick={() => setDrugConfirmation(null)}
               />
               <ActionButton
                 title="Change"
@@ -6567,6 +6652,9 @@ const ArrestView: React.FC<{
                 onClick={() => handleConfirmDrug(true)}
               />
             </div>
+            <button onClick={() => handleConfirmDrug(true, false)} className="py-2 font-semibold text-tone-accent">
+              Log without dose
+            </button>
           </div>
         </Modal>
       )}

@@ -25,7 +25,10 @@ export type VoiceAction =
   | { type: "rearrest" } // after ROSC, back into arrest
   | { type: "preAlert" } // pre-alert given to the receiving hospital
   | { type: "note"; text: string } // logged as said, e.g. "Mechanical CPR started"
-  | { type: "patient"; age: string | null; sex: string | null }; // "65 year old male"
+  | { type: "patient"; age: string | null; sex: string | null } // "65 year old male"
+  // "Add 10 minutes", as the +10 button does. Not sinceConfirmed ("before arrival"): could be time before any
+  // ambulance resource was there, which must never count towards ToR, so it's refused.
+  | { type: "addTime"; minutes: number; sinceConfirmed: boolean };
 
 // shock, adrenaline, amiodarone, lidocaine, or an Other Meds drug or trauma intervention by name.
 export type GivenItem = string;
@@ -37,8 +40,9 @@ type Rhythm = "VF" | "VT" | "PEA" | "Asystole" | "Shockable" | "Non-shockable";
 export type VoiceTime = { clock: string; twelveHour?: true } | { secondsAgo: number };
 
 // downtime: pre-arrival downtime isn't recorded, so it can never be counted towards ToR by mistake.
+// roscUnclear: "patient is risk", how recognition often writes "ROSC". Asked about, never logged by itself.
 // countUnclear: "2 shocks" mid-arrest could be a running total; earlier doses need "before eResus" or similar.
-export type VoiceReason = "question" | "instruction" | "notGiven" | "conflict" | "nothing" | "downtime" | "countUnclear";
+export type VoiceReason = "question" | "instruction" | "notGiven" | "conflict" | "nothing" | "downtime" | "countUnclear" | "roscUnclear";
 
 export interface VoiceParse {
   actions: VoiceAction[];
@@ -48,7 +52,7 @@ export interface VoiceParse {
 
 // Wake words for hands-free listening. Recognisers spell "eResus" in several ways.
 export const WAKE_WORDS = {
-  scribe: ["scribe", "scribes", "scrybe", "skribe"],
+  scribe: ["scribe", "scribes", "scrybe", "skribe", "subscribe"],
   // How recognition writes "ee-resus" in practice. Never "a resus" or bare "resus", which come up in ordinary talk.
   eresus: ["eresus", "e resus", "ee resus", "eee resus", "e reesus", "ee reesus", "e re sus", "e res us", "e rescues",
     "e rescue", "eresas", "erisus", "e risus", "iresus", "i resus", "e recess", "ee recess", "e reces", "he resus",
@@ -96,7 +100,9 @@ const observation = (phrases: string[], kind: SaidReading): [string, Kind][] => 
 const PHRASES: [string, Kind][] = [
   // "Adrenaline shot" is the drug, so its "shot" is never read as a shock.
   ...["adrenaline", "adrenalin", "epinephrine", "epi", "adrenalines", "adrenaline shot"].map((p): [string, Kind] => [p, { type: "drug", drug: "adrenaline" }]),
-  ...["amiodarone", "amio", "amiodarone's", "cordarone"].map((p): [string, Kind] => [p, { type: "drug", drug: "amiodarone" }]),
+  ...["amiodarone", "amio", "amiodarone's", "cordarone",
+    // How recognition has written "amiodarone".
+    "i m adore and", "i m adore on", "i am adore and"].map((p): [string, Kind] => [p, { type: "drug", drug: "amiodarone" }]),
   ...["lidocaine", "lignocaine", "lido", "xylocaine"].map((p): [string, Kind] => [p, { type: "drug", drug: "lidocaine" }]),
   ...[
     "rhythm check", "check rhythm", "check the rhythm", "analyse", "analyze", "analyse rhythm", "analyze rhythm",
@@ -106,7 +112,7 @@ const PHRASES: [string, Kind][] = [
   ...["vf", "v f", "vfib", "v fib", "ventricular fibrillation"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "VF" }]),
   ...["vt", "v t", "vtach", "v tach", "ventricular tachycardia", "pvt", "p vt"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "VT" }]),
   ...["pea", "p e a", "pulseless electrical activity", "electrical activity"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "PEA" }]),
-  ...["asystole", "a systole", "asystolic", "flat line", "flatline", "flatlined"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "Asystole" }]),
+  ...["asystole", "a systole", "asystolic", "flat line", "flatline", "flatlined", "a sicily"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "Asystole" }]),
   ...["shockable", "shockable rhythm", "shock advised"].map((p): [string, Kind] => [p, { type: "rhythm", rhythm: "Shockable" }]),
   ...["non shockable", "nonshockable", "not shockable", "unshockable", "no shock advised", "shock not advised"].map(
     (p): [string, Kind] => [p, { type: "rhythm", rhythm: "Non-shockable" }],
@@ -125,14 +131,18 @@ const PHRASES: [string, Kind][] = [
   ...["undo", "scratch that", "cancel that", "delete that", "remove that", "ignore that", "that is wrong"].map(
     (p): [string, Kind] => [p, { type: "undo" }],
   ),
-  ...["i gel", "igel", "sga", "supraglottic", "supra glottic", "lma", "laryngeal mask"].map((p): [string, Kind] => [p, { type: "airway", device: "sga" }]),
+  ...["i gel", "igel", "sga", "supraglottic", "supra glottic", "lma", "laryngeal mask",
+    // Not "gel in" or bare "gel", which are as often glucose or pad gel.
+    "log gel", "eye gel", "igell"].map((p): [string, Kind] => [p, { type: "airway", device: "sga" }]),
   ...["intubated", "intubation", "tube is in", "tube in", "et tube", "ett", "endotracheal", "endotracheal tube"].map(
     (p): [string, Kind] => [p, { type: "airway", device: "ett" }],
   ),
   ...["airway in", "airway is in", "airway placed", "advanced airway"].map((p): [string, Kind] => [p, { type: "airway", device: "unspecified" }]),
   ...["iv", "i v", "cannula", "cannulated", "venflon"].map((p): [string, Kind] => [p, { type: "access", route: "IV" }]),
   ...["io", "i o", "intraosseous", "ez io", "ezio"].map((p): [string, Kind] => [p, { type: "access", route: "IO" }]),
-  ...["etco2", "et co2", "etco 2", "et co 2", "e t c o 2", "e t co2", "end tidal", "end tidal co2", "co2", "capnography"].map((p): [string, Kind] => [p, { type: "etco2" }]),
+  ...["etco2", "et co2", "etco 2", "et co 2", "e t c o 2", "e t co2", "end tidal", "end tidal co2", "co2", "capnography",
+    "entitled", "end title", "and tidal", "in tidal",
+    "entitled co2", "end title co2", "and tidal co2", "in tidal co2"].map((p): [string, Kind] => [p, { type: "etco2" }]),
 
   // Other Meds, by the name on the list. Short forms that are easily misheard in noise ("mag", "sux", "roc",
   // "calc") are left out on purpose. Bare "glucose" is a reading (below), not the drug.
@@ -145,6 +155,8 @@ const PHRASES: [string, Kind][] = [
   ...otherDrug(["adrenaline infusion", "adrenaline infusion started", "epinephrine infusion", "adrenaline drip", "adrenaline running"], "Adrenaline infusion"),
   ...otherDrug(["push dose adrenaline", "push dose epi", "push dose of adrenaline", "push dose epinephrine"], "Adrenaline push-dose"),
   ...otherDrug(["noradrenaline", "norad", "norepinephrine", "nor adrenaline", "nora adrenaline", "noradrenaline infusion"], "Noradrenaline infusion"),
+  ...otherDrug(["amiodarone infusion", "amiodarone infusion started", "amiodarone drip", "amiodarone running"], "Amiodarone infusion"),
+  ...otherDrug(["lidocaine infusion", "lidocaine infusion started", "lignocaine infusion"], "Lidocaine infusion"),
   ...otherDrug(["naloxone", "narcan"], "Naloxone"),
   ...otherDrug(["glucagon"], "Glucagon"),
   ...otherDrug(["intralipid", "lipid emulsion", "lipid"], "Lipid emulsion 20%"),
@@ -209,7 +221,8 @@ const PHRASES: [string, Kind][] = [
     (p): [string, Kind] => [p, { type: "note", text: "Mechanical CPR started" }],
   ),
   // A bolus of crystalloid, which JRCALC gives as sodium chloride 0.9%.
-  ...otherDrug(["fluid bolus", "fluids given", "fluids running", "fluid challenge", "fluids up"], "Sodium chloride 0.9%"),
+  ...otherDrug(["fluid bolus", "fluids given", "fluids running", "fluid challenge", "fluids up", "log fluids",
+    "log iv fluids", "fluids started", "iv fluids given", "iv fluids started", "iv fluids running"], "Sodium chloride 0.9%"),
 
   // Readings, mostly after ROSC.
   ...observation(["sats", "sat", "spo2", "sp o2", "saturations", "saturating", "o2 sats", "oxygen sats", "oxygen saturation"], "spo2"),
@@ -217,7 +230,7 @@ const PHRASES: [string, Kind][] = [
   ...observation(["map", "mean arterial pressure"], "map"),
   ...observation(["bm", "b m", "cbg", "blood sugar", "blood glucose", "sugar", "sugars", "glucose", "blood sugars"], "glucose"),
   ...observation(["temp", "temperature", "temp is", "tympanic temp", "tympanic temperature"], "temperature"),
-  ...observation(["12 lead", "12 lead ecg", "stemi", "nstemi", "st elevation", "st elevations"], "ecg"),
+  ...observation(["12 lead", "12 leads", "12 lead ecg", "stemi", "nstemi", "st elevation", "st elevations"], "ecg"),
 ].map(([p, k]) => [p.replace(/'s$/, " is"), k]);
 
 // Words that make a phrase a suggestion rather than a record (matches iOS suggestionWords).
@@ -506,6 +519,141 @@ const findPhrase = (tokens: string[], phrases: string[]): { start: number; end: 
 };
 
 // ---------------------------------------------------------------------------------------------
+// Mishearings that depend on the words around them
+
+const DRUG_WORDS = new Set(PHRASES.filter(([, k]) => k.type === "drug" || k.type === "otherDrug").map(([p]) => p.split(" ")[0]));
+const OXYGEN_WORDS = new Set(["oxygen", "o2", "fio2", "flow"]);
+// Said by themselves, or nothing else in the phrase.
+const ROSC_MISHEARINGS = new Set([
+  "risk", "ross", "roque", "rusk", "patient is rusk", "patient is risk", "patient is ross", "patient is roque", "we have risk", "we have ross", "we have got risk", "we have got ross",
+]);
+// Never taken from one of the recogniser's other readings: a guess on top of a guess.
+const MISHEARING_PHRASES = [
+  "i m adore and", "i m adore on", "i am adore and", "sicily", "log gel", "eye gel", "entitled", "end title",
+  "and tidal", "in tidal", "steamy", "stemmy", "set", "sets", "stats", "shot", "shots",
+];
+
+const correctMishearings = (tokens: string[]): string[] => {
+  const hasECG = tokens.some((t) => ["lead", "leads", "ecg"].includes(t));
+  const hasHistory = findPhrase(tokens, HISTORY_MARKERS) !== null;
+  return tokens.map((t, i) => {
+    if (t === "sicily") return tokens.length === 1 ? "asystole" : t;
+    if (t === "steamy" || t === "stemmy") return hasECG || tokens.length === 1 ? "stemi" : t;
+    if (t === "set" || t === "sets" || t === "stats") {
+      const at = ["is", "are", "of", "at"].includes(tokens[i + 1] ?? "") ? i + 2 : i + 1;
+      if (!isNumber(tokens[at])) return t;
+      const value = Number(tokens[at]);
+      if (t === "stats") return value >= 1 && value <= 100 ? "sats" : t;
+      // "Set 96%" is a reading; "oxygen set 96%" is the oxygen.
+      const near = tokens.slice(Math.max(0, i - 3), at + 4);
+      return value >= 70 && value <= 100 && tokens[at + 1] === "percent" && !near.some((w) => OXYGEN_WORDS.has(w)) ? "sats" : t;
+    }
+    if (t === "shot" || t === "shots") {
+      // "One shot" among what was done before eResus is a shock, unless it's a drug or a gunshot.
+      const before = tokens[i - 1];
+      const count = before !== undefined && /^\d+$/.test(before) ? Number(before) : 0;
+      const after = tokens[i + 1] ?? "";
+      if (!hasHistory || count < 1 || count > 10 || ["of", "to", "in", "wound", "wounds"].includes(after)) return t;
+      if (DRUG_WORDS.has(after) || DRUG_WORDS.has(tokens[i - 2] ?? "")) return t;
+      return t === "shot" ? "shock" : "shocks";
+    }
+    return t;
+  });
+};
+
+// "Add 10 minutes": the minutes and the tokens used.
+const addedTime = (tokens: string[]): { minutes: number; start: number; end: number } | null => {
+  for (let i = 0; i < tokens.length; i++) {
+    // Only as the start of what's said: "adrenaline add 10 minutes ago" is a misheard "at" or "had".
+    if (tokens[i] !== "add" || !tokens.slice(0, i).every((t) => ["log", "please", "not"].includes(t))) continue;
+    const at = ["another", "extra", "on"].includes(tokens[i + 1] ?? "") ? i + 2 : i + 1;
+    if (!/^\d+$/.test(tokens[at] ?? "") || Number(tokens[at]) === 0) continue;
+    if (!["minute", "minutes", "min", "mins"].includes(tokens[at + 1] ?? "")) continue;
+    if (["ago", "in", "into", "later"].includes(tokens[at + 2] ?? "")) continue;
+    return { minutes: Number(tokens[at]), start: i, end: at + 2 };
+  }
+  return null;
+};
+
+// Anyone who isn't an ambulance resource, or time before one arrived.
+const ARRIVAL_WORDS = new Set([
+  "arrival", "arrived", "arriving", "arrive", "got", "husband", "wife", "son", "daughter", "mum", "dad", "mother", "father",
+  "neighbour", "staff", "carer", "carers", "partner", "friend", "friends", "relative", "relatives", "witnessed",
+]);
+
+// Whether a shock was plainly said to have been delivered just now, so it can be logged even with no rhythm
+// recorded. "Patient looks shocked" is a blood pressure, and "shot" is too often misheard to stand alone.
+export const saysShockDelivered = (transcript: string): boolean => {
+  const tokens = normalise(transcript);
+  const plansAndHistory = [
+    "set", "select", "ready", "next", "will", "charging", "charge", "going", "about", "need", "needs", "should", "cfr", "cfrs", "aed",
+  ];
+  if (tokens.some((t) => plansAndHistory.includes(t) || ARRIVAL_WORDS.has(t))) return false;
+  if (findPhrase(tokens, HISTORY_MARKERS) || findPhrase(tokens, DOWNTIME_WITH_STARTED)) return false;
+  const described = new Set([
+    "is", "looks", "looking", "look", "been", "was", "seems", "appears", "very", "by", "be", "to", "clinically", "bit", "quite",
+    "still", "not", "no", "never",
+  ]);
+  const between = new Set(["is", "was", "has", "been", "now", "number", "j", "joules", "at"]);
+  return tokens.some((t, i) => {
+    const before = tokens.slice(Math.max(0, i - 3), i);
+    if (t === "shock") {
+      if (before.some((w) => ["no", "not", "to", "never"].includes(w))) return false;
+      // "Given" has to belong to the shock: "shock, adrenaline given" doesn't say it was.
+      const said = tokens.slice(i + 1).find((w) => !between.has(w) && !isNumber(w));
+      if (said === "delivered" || said === "given") return true;
+      return [...before].reverse().find((w) => !["a", "one", "the", "1", "another"].includes(w)) === "delivered";
+    }
+    if (t === "shocked" || t === "defibrillated" || t === "defibbed") {
+      return !before.some((w) => described.has(w)) && !tokens.slice(i + 1, i + 4).includes("by");
+    }
+    return false;
+  });
+};
+
+// Whether this dose was said with its unit, rather than one being assumed.
+export const saysDose = (dose: string, transcript: string): boolean =>
+  findQuantities(correctMishearings(normalise(transcript))).some((q) => q.unit !== null && formatDose(q.value, q.unit) === dose);
+
+// ---------------------------------------------------------------------------------------------
+// The recogniser's other readings
+
+export interface VoiceInterpretation {
+  heard: string;
+  parse: VoiceParse;
+  // Set when the best reading had no command in it and another one did.
+  takenAs: string | null;
+}
+
+const canComeFromOtherReading = (action: VoiceAction): boolean =>
+  ["drug", "otherDrug", "analyse", "rhythm", "shock", "airway", "access", "etco2"].includes(action.type) ||
+  (action.type === "observation" && action.value !== "No STEMI");
+
+// Candidates are best first. Another reading is only used when the best has no command at all, nothing in it
+// suggests a question, an instruction or a "not", and every reading with a command says exactly the same.
+export const interpretVoice = (candidates: string[]): VoiceInterpretation => {
+  const best = candidates[0] ?? "";
+  const parse = parseVoiceCommand(best);
+  const plain = { heard: best, parse, takenAs: null };
+  const guards = [QUESTION_STARTS, SUGGESTION_WORDS, NOT_GIVEN_BEFORE, NOT_GIVEN_AFTER, INSTRUCTION_BEFORE, INSTRUCTION_AFTER];
+  if (parse.reason !== "nothing" || normalise(best).some((w) => guards.some((g) => g.has(w)))) return plain;
+
+  let agreed: { text: string; parse: VoiceParse } | null = null;
+  for (const text of candidates.slice(1, 9)) {
+    const other = parseVoiceCommand(text);
+    if (other.reason === "nothing") continue;
+    if (other.reason !== null || !other.actions.every(canComeFromOtherReading)) return plain;
+    if (findPhrase(normalise(text), MISHEARING_PHRASES)) return plain;
+    if (agreed && JSON.stringify(agreed.parse) !== JSON.stringify(other)) return plain;
+    // A drug needs "given" to have been heard in both: "another line in" isn't "adrenaline in".
+    const isDrug = other.actions.some((a) => a.type === "drug" || a.type === "otherDrug");
+    if (isDrug && !(normalise(text).includes("given") && normalise(best).includes("given"))) return plain;
+    agreed ??= { text, parse: other };
+  }
+  return agreed ? { heard: best, parse: agreed.parse, takenAs: agreed.text } : plain;
+};
+
+// ---------------------------------------------------------------------------------------------
 // Parsing
 
 interface Mention {
@@ -573,7 +721,7 @@ const kindKey = (kind: Kind) => JSON.stringify(kind);
 
 export const parseVoiceCommand = (transcript: string): VoiceParse => {
   const nothing = (reason: VoiceReason): VoiceParse => ({ actions: [], time: null, reason });
-  const all = normalise(transcript);
+  const all = correctMishearings(normalise(transcript));
   if (all.length === 0) return nothing("nothing");
   if (QUESTION_STARTS.has(all[0])) return nothing("question");
   const opening = all.slice(0, 4);
@@ -585,6 +733,7 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
   if (all.some((w) => SUGGESTION_WORDS.has(w))) return nothing("notGiven");
 
   if (findPhrase(all, DOWNTIME_PHRASES)) return nothing("downtime");
+  if (ROSC_MISHEARINGS.has(all.slice(all.findIndex((t) => t !== "log")).join(" "))) return nothing("roscUnclear");
 
   // A handover names when the arrest was confirmed. Its time belongs to that, not to the actions.
   const removed = new Set<number>();
@@ -593,6 +742,15 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
   };
   let startedTime: VoiceTime | null = null;
   let isHandover = false;
+  // "Add 10 minutes" moves the clock; what's said with it is taken as usual.
+  let addedMinutes: VoiceAction | null = null;
+  const added = addedTime(all);
+  if (added) {
+    if (added.start > 0 && NOT_GIVEN_BEFORE.has(all[added.start - 1])) return nothing("notGiven");
+    const unclear = all.some((t) => ARRIVAL_WORDS.has(t)) || findPhrase(all, [...DOWNTIME_WITH_STARTED, "before we", "before crew"]) !== null;
+    addedMinutes = { type: "addTime", minutes: added.minutes, sinceConfirmed: !unclear };
+    removeRange(added.start, added.end);
+  }
   const times = findTimes(all);
   const anchor = findPhrase(all, STARTED_ANCHORS);
   if (anchor) {
@@ -619,7 +777,7 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
   // "we're 10 minutes in", "10 minutes into the resus"
   if (!startedTime) {
     for (let i = 0; i < all.length; i++) {
-      const d = durationAt(all, i);
+      const d = removed.has(i) ? null : durationAt(all, i);
       if (!d || !["in", "into"].includes(all[i + d.length - 1])) continue;
       startedTime = { secondsAgo: d.seconds };
       isHandover = true;
@@ -627,6 +785,8 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
       break;
     }
   }
+  // Two ways of saying when it started would count the time twice.
+  if (startedTime && addedMinutes) return nothing("conflict");
   const otherTimes = times.filter((t) => !removed.has(t.start));
   if (otherTimes.length > 1) return nothing("conflict");
   const time = otherTimes[0]?.time ?? null;
@@ -829,7 +989,10 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
         break;
       }
       case "etco2": {
-        const q = m.quantities[0];
+        // The number after it is its reading: "7 ETCO2 5.6" is 5.6.
+        // One before it might be the end of another reading ("BP 124 over 80, end tidal…").
+        const afterReading = kept.some((o) => o.kind.type === "observation" && o.end <= m.start && m.start - o.end <= 5);
+        const q = m.quantities.find((q) => q.start >= m.end) ?? m.quantities.find((q) => q.unit !== null || !afterReading);
         if (!q) break;
         actions.push({ type: "etco2", value: q.value, unit: (q.unit as "kPa" | "mmHg" | null) ?? null });
         break;
@@ -956,6 +1119,7 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
   const orderedHistory = [...history.filter(isShockHistory), ...history.filter((a) => !isShockHistory(a))];
   const result: VoiceAction[] = [
     ...(startedTime ? [{ type: "started" as const, time: startedTime }] : []),
+    ...(addedMinutes ? [addedMinutes] : []),
     ...orderedHistory,
     ...actions,
   ];
@@ -988,6 +1152,12 @@ const reading = (kind: SaidReading, tokens: string[], span: { start: number; end
       );
       if (index < 0) return "Recorded, not yet interpreted";
       if (window[index] === "nstemi") return "No STEMI";
+      // "N STEMI" could be either, and a wrong answer matters: ask again.
+      if (index > 0 && ["n", "en", "an", "and", "end", "in"].includes(window[index - 1])) return null;
+      // "No evidence of ST elevation", "no signs of a STEMI".
+      const linking = ["evidence", "of", "signs", "sign", "any", "a", "st", "acute", "obvious", "clear", "definite", "significant"];
+      const no = window.slice(0, index).lastIndexOf("no");
+      if (no >= 0 && window.slice(no + 1, index).every((t) => linking.includes(t))) return "No STEMI";
       const before = window.slice(Math.max(0, index - 3), index);
       if (before.includes("no") || before.includes("not") || before.includes("non")) return "No STEMI";
       return before.some((t) => UNSURE_WORDS.has(t)) ? "Possible STEMI" : "STEMI";
@@ -1116,6 +1286,11 @@ export const afterWakeWord = (transcript: string, wakeWord: WakeWord): string | 
       const length = matchAt(tokens, i, phrase);
       if (length) return tokens.slice(i + length).join(" ");
     }
+  }
+  // "Scribe" is often written "describe". Taken as the wake word only first, with a whole command after it.
+  if (wakeWord === "scribe" && tokens[0] === "describe") {
+    const rest = tokens.slice(1).join(" ");
+    if (parseVoiceCommand(rest).reason === null) return rest;
   }
   return null;
 };

@@ -1,6 +1,7 @@
 // The arrest summary on screen and the plain text copied into an ePR. Matches SummaryView.swift in the
 // iOS app; the copied format is the same in both apps.
 import { hhmm, type LoggedEvent } from "./arrestRecord";
+import { ADRENALINE_AFTER_ROSC } from "./repeatCheck";
 
 export interface SummaryInput {
   events: LoggedEvent[]; // any order
@@ -113,8 +114,9 @@ export const buildSummary = (input: SummaryInput) => {
   // Arrest-dose adrenaline only (the main button or a handover count), not push-dose, infusion or IM.
   const firstAdrenaline = events.find(
     (e) =>
-      ["Adrenaline (", "Adrenaline Given", "Adrenaline given", "Adrenaline ×"].some((prefix) => e.message.startsWith(prefix)) ||
-      /^Adrenaline \d/.test(e.message),
+      !e.message.startsWith(ADRENALINE_AFTER_ROSC) &&
+      (["Adrenaline (", "Adrenaline Given", "Adrenaline given", "Adrenaline ×"].some((prefix) => e.message.startsWith(prefix)) ||
+        /^Adrenaline \d/.test(e.message)),
   );
   // Times are from the arrest being confirmed only when time before eResus was added; otherwise from eResus starting.
   const timedFrom = (startedEvent?.timestamp ?? 0) > 0 ? "arrest confirmed" : "eResus start";

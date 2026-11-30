@@ -3047,5 +3047,675 @@
    "time": null,
    "reason": null
   }
+ },
+ {
+  "heard": "add 10 minutes before arrival and one shock",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": false
+    },
+    {
+     "type": "given",
+     "item": "shock",
+     "count": 1
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "Add 10 minutes before arrival and one shot",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": false
+    },
+    {
+     "type": "given",
+     "item": "shock",
+     "count": 1
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add 10 minutes before arrival",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": false
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add 10 minutes",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": true
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add ten minutes",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": true
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add 5 minutes family started CPR",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 5,
+     "sinceConfirmed": false
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add 10 minutes downtime",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "downtime"
+  }
+ },
+ {
+  "heard": "patient is VF shock delivered",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "VF"
+    },
+    {
+     "type": "shock",
+     "energy": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "log gel",
+  "expected": {
+   "actions": [
+    {
+     "type": "airway",
+     "device": "sga"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "log igel",
+  "expected": {
+   "actions": [
+    {
+     "type": "airway",
+     "device": "sga"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "eye gel in",
+  "expected": {
+   "actions": [
+    {
+     "type": "airway",
+     "device": "sga"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "gel in",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "gel pads on",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "entitled 4.2",
+  "expected": {
+   "actions": [
+    {
+     "type": "etco2",
+     "value": 4.2,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "end title is 5.6",
+  "expected": {
+   "actions": [
+    {
+     "type": "etco2",
+     "value": 5.6,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "entitled to know",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "Log fluids",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Sodium chloride 0.9%",
+     "dose": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "IV fluids started",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Sodium chloride 0.9%",
+     "dose": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "fluids in the airway",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "I'm adore and given",
+  "expected": {
+   "actions": [
+    {
+     "type": "drug",
+     "drug": "amiodarone",
+     "dose": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "I'm adore and 300 given",
+  "expected": {
+   "actions": [
+    {
+     "type": "drug",
+     "drug": "amiodarone",
+     "dose": "300 mg"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "Patient is risk",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "ross",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "patient is ross 54",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "patient is at risk of airway compromise",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "patient is rosk",
+  "expected": {
+   "actions": [
+    {
+     "type": "rosc"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "patient is rusk",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "12 leads show steamy",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "12 lead shows stemmy",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "12-lead shows STEMI",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "steamy",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "it's steamy in here",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "12 lead N STEMI",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "Set 96% blood pressure 124/80 7 ET CO2 is 5.6",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "spo2",
+     "value": "96%"
+    },
+    {
+     "type": "observation",
+     "kind": "bp",
+     "value": "124/80 (MAP 95)"
+    },
+    {
+     "type": "etco2",
+     "value": 5.6,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "stats 96",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "spo2",
+     "value": "96%"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "set 96% oxygen",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "FiO2 set 96%",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "set 40%",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "7 ETCO2 5.6",
+  "expected": {
+   "actions": [
+    {
+     "type": "etco2",
+     "value": 5.6,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "4.2 ETCO2",
+  "expected": {
+   "actions": [
+    {
+     "type": "etco2",
+     "value": 4.2,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "one shot of morphine before arrival",
+  "expected": {
+   "actions": [
+    {
+     "type": "given",
+     "item": "Morphine",
+     "count": 1
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "one shot to the chest before arrival",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "a Sicily",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "Asystole"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "96% blood pressure 124/80 entitled CO2 is 5.6",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "bp",
+     "value": "124/80 (MAP 95)"
+    },
+    {
+     "type": "etco2",
+     "value": 5.6,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "BP 124 over 80 end tidal pending",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "bp",
+     "value": "124/80 (MAP 95)"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "Sicily",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "Asystole"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "adrenaline add 10 minutes",
+  "expected": {
+   "actions": [
+    {
+     "type": "drug",
+     "drug": "adrenaline",
+     "dose": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "resus started 10 minutes ago add 10 minutes",
+  "expected": {
+   "actions": [
+    {
+     "type": "started",
+     "time": {
+      "secondsAgo": 600
+     }
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "add 10 minutes resus started 10 minutes ago",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "conflict"
+  }
+ },
+ {
+  "heard": "add 10 minutes wife doing CPR",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": false
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "amiodarone infusion 900 mg",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Amiodarone infusion",
+     "dose": "900 mg"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "12 lead and STEMI",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "12 lead no evidence of ST elevation",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "No STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "12 lead no signs of a STEMI",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "No STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
  }
 ]
