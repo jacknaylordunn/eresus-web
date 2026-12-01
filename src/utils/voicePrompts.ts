@@ -81,6 +81,33 @@ class VoicePromptPlayer {
     if (wasIdle) this.playChimeThenNext();
   }
 
+  // What happened to a voice command: up for logged, one low note for not logged, and two the same for an entry kept
+  // to check (matches iOS).
+  playCue(cue: "logged" | "notLogged" | "check") {
+    if (this._mutedForCase || !this.context) return;
+    const notes = {
+      logged: [[784, 0, 0.09], [1175, 0.09, 0.16]],
+      notLogged: [[330, 0, 0.3]],
+      check: [[587, 0, 0.12], [587, 0.18, 0.18]],
+    }[cue];
+    for (const [frequency, offset, duration] of notes) this.playNote(frequency, offset, duration);
+  }
+
+  private playNote(frequency: number, offset: number, duration: number): OscillatorNode {
+    const context = this.context!;
+    const start = context.currentTime + offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.5, start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration);
+    return oscillator;
+  }
+
   stopAll() {
     this.queue = [];
     const current = this.current;

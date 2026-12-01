@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from "react";
 import { Check, Clipboard } from "lucide-react";
 import Modal from "./Modal";
+import { alreadyLogged, commandToCheck, heardToCheck, voiceToCheck } from "@/lib/voiceToCheck";
 import { buildSummary, type ArrestSummary, type SummaryInput } from "@/lib/arrestSummary";
 
 const CARD = "p-4 rounded-xl bg-gray-50 dark:bg-gray-700 space-y-2.5";
@@ -43,8 +44,13 @@ const recorded = (value: string | null | undefined): string => {
 };
 
 const SummaryView: React.FC<
-  SummaryInput & { isOpen: boolean; onClose: () => void; typeColour?: (type: string) => string }
-> = ({ isOpen, onClose, typeColour, ...input }) => {
+  SummaryInput & {
+    isOpen: boolean;
+    onClose: () => void;
+    typeColour?: (type: string) => string;
+    onAnswerVoice?: (entry: { timestamp: number; message: string }, accepted: boolean) => void;
+  }
+> = ({ isOpen, onClose, typeColour, onAnswerVoice, ...input }) => {
   const [copied, setCopied] = useState(false);
   const s = useMemo(
     () => buildSummary(input),
@@ -85,11 +91,47 @@ const SummaryView: React.FC<
     ["Pre-alert", s.preAlert ? s.time(s.preAlert) : null],
   ];
   const shownKeyTimes = keyTimes.filter((row): row is [string, string] => row[1] !== null);
+  const toCheck = onAnswerVoice ? voiceToCheck(s.events) : [];
   const outcomeEmphasis = s.outcome.kind === "rosc" ? "text-tone-positive" : "text-tone-danger";
 
   return (
     <Modal isOpen onClose={onClose} title="Summary">
       <div className="space-y-4">
+        {toCheck.length > 0 && (
+          <div className="p-4 rounded-xl bg-tone-alert text-tone-on-alert space-y-3">
+            <h3 className="font-bold">{toCheck.length === 1 ? "1 voice entry to check" : `${toCheck.length} voice entries to check`}</h3>
+            {toCheck.map((event) => {
+              const logged = alreadyLogged(event, s.events);
+              return (
+                <div key={`${event.timestamp}-${event.message}`} className="space-y-2">
+                  <p className="text-sm font-semibold">
+                    {s.time(event)} Was that “{commandToCheck(event.message)}”?
+                  </p>
+                  <p className="text-xs">Heard “{heardToCheck(event.message)}”.</p>
+                  {logged && (
+                    <p className="text-xs font-semibold">
+                      {logged.message} is already logged at {s.time(logged)}.
+                    </p>
+                  )}
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => onAnswerVoice?.(event, true)}
+                      className="flex-1 h-11 rounded-lg font-semibold bg-tone-accent text-tone-on-accent"
+                    >
+                      Yes, log it
+                    </button>
+                    <button
+                      onClick={() => onAnswerVoice?.(event, false)}
+                      className="flex-1 h-11 rounded-lg font-semibold bg-tone-tint text-tone-on-tint"
+                    >
+                      No, remove
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
         <div className={CARD}>
           <div className="flex items-start justify-between gap-3">
             <div>

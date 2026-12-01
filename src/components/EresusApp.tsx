@@ -31,6 +31,8 @@ import {
   Bytes,
   serverTimestamp,
   orderBy,
+  increment,
+  writeBatch,
 } from "firebase/firestore";
 import {
   getAuth,
@@ -104,7 +106,7 @@ import NewbornLifeSupport from "./NewbornLifeSupport";
 import VoicePromptButton from "./VoicePromptButton";
 import { adrenalineDismissal, drugPrompts, promptHidesAfterAnalysis } from "@/lib/drugPrompts";
 import { ADRENALINE_AFTER_ROSC, drugEntry, FLUIDS_AND_BLOOD, loggedAt, repeatCheck, voiceRepeatRefusal, wasShockLogged } from "@/lib/repeatCheck";
-import { formatNumber, interpretVoice, saysDose, saysShockDelivered, type GivenItem, type VoiceAction, type VoiceTime, type WakeWord } from "@/lib/voiceCommands";
+import { formatNumber, interpretVoice, isConfirmation, isRejection, saysDose, saysShockDelivered, suggestionFor, type GivenItem, type VoiceAction, type VoiceTime, type WakeWord } from "@/lib/voiceCommands";
 import {
   checkVoiceCommandAvailability,
   installVoiceCommandLanguage,
@@ -116,6 +118,7 @@ import { HIGHLIGHT_CLASSES, TONE_CLASSES, type ButtonHighlight, type ButtonTone 
 import WhatsNewView, { hasSeenWhatsNew, markWhatsNewSeen } from "./WhatsNewView";
 import Modal from "./Modal";
 import SummaryView from "./SummaryView";
+import { alreadyLogged, commandToCheck, drugToCheck, hadROSC, isROSCToCheck, isStaleROSC, LATER_ROSC, resolvedInLogbook, voiceToCheck, voiceToCheckMessage } from "@/lib/voiceToCheck";
 import {
   DestinationSheet,
   HOTTCard,
@@ -383,7 +386,9 @@ const useAppSettings = () => {
   const [etco2Unit, setEtco2Unit] = useAppStorage<"kPa" | "mmHg">("etco2Unit", "kPa");
   const [voiceCommandsEnabled, setVoiceCommandsEnabled] = useAppStorage("voiceCommandsEnabled", false);
   const [voiceHandsFree, setVoiceHandsFree] = useAppStorage("voiceHandsFree", false);
-  const [voiceWakeWord, setVoiceWakeWord] = useAppStorage<WakeWord>("voiceWakeWord", "scribe");
+  const voiceWakeWord: WakeWord = "scribe";
+  // A sound for logged and another for not logged, for anyone not looking at the phone.
+  const [voiceSounds, setVoiceSounds] = useAppStorage("voiceSounds", true);
   const [researchModeEnabled, setResearchModeEnabled] = useAppStorage("researchModeEnabled", false);
   const [hasRespondedToResearchTerms, setHasRespondedToResearchTerms] = useAppStorage(
     "hasRespondedToResearchTerms",
@@ -500,7 +505,8 @@ const useAppSettings = () => {
     voiceHandsFree,
     setVoiceHandsFree,
     voiceWakeWord,
-    setVoiceWakeWord,
+    voiceSounds,
+    setVoiceSounds,
     researchModeEnabled,
     setResearchModeEnabled,
     hasRespondedToResearchTerms,
@@ -1471,12 +1477,18 @@ const useArrestViewModel = () => {
   const nextEventFromVoiceRef = useRef(false);
   // Set while acting on a spoken time ("adrenaline at 14:52"); events and timers use it instead of now.
   const eventTimeOverrideRef = useRef<number | null>(null);
-  const performFromVoice = (time: number | null, action: () => void) => {
+  const eventTimeIsEstimateRef = useRef(true);
+  const eventClockOverrideRef = useRef<number | null>(null);
+  const performFromVoice = (time: number | null, action: () => void, estimated = true, clock: number | null = null) => {
+    eventClockOverrideRef.current = clock;
     nextEventFromVoiceRef.current = true;
     eventTimeOverrideRef.current = time;
+    eventTimeIsEstimateRef.current = estimated;
     action();
     nextEventFromVoiceRef.current = false;
     eventTimeOverrideRef.current = null;
+    eventTimeIsEstimateRef.current = true;
+    eventClockOverrideRef.current = null;
   };
 
   // Now on the total-time scale, read from the clock rather than state so it is exact to the second.
@@ -1529,11 +1541,13 @@ const useArrestViewModel = () => {
     const timestamp = eventTimeOverrideRef.current ?? totalArrestTime;
     // Anything not logged at the moment it happened is an estimate, and the record says so.
     let finalMessage = message;
-    if (eventTimeOverrideRef.current !== null && !isEstimated(message)) finalMessage += " (estimated)";
+    if (eventTimeOverrideRef.current !== null && eventTimeIsEstimateRef.current && !isEstimated(message)) finalMessage += " (estimated)";
     if (fromVoice) finalMessage += " (voice)";
     // Back-dated entries: the same distance before now as on the arrest clock.
     const liveTotal = arrestState === ArrestState.Ended ? timestamp : liveTotalTime();
-    const clock = eventTimeOverrideRef.current === null ? Date.now() / 1000 : clockFor(timestamp, liveTotal);
+    const clock =
+      eventClockOverrideRef.current ??
+      (eventTimeOverrideRef.current === null ? Date.now() / 1000 : clockFor(timestamp, liveTotal));
     const newEvent: Event = { timestamp, message: finalMessage, type, clock };
     // Newest first; a back-dated entry goes into its place in the timeline.
     setEvents((prevEvents) => {
@@ -1906,6 +1920,59 @@ const useArrestViewModel = () => {
   const logNote = (text: string) => {
     saveUndoState();
     logEvent(text, EventType.Status);
+  };
+
+  // Voice entries to check (matches iOS). Kept once: the same thing said again before it's answered is the same entry.
+  const logVoiceToCheck = (heard: string, command: string): { timestamp: number; message: string } => {
+    const existing = events.find((e) => commandToCheck(e.message) === command && totalArrestTime - e.timestamp < 60);
+    if (existing) return existing;
+    const message = voiceToCheckMessage(heard, command);
+    saveUndoState();
+    logEvent(message, EventType.Status);
+    return { timestamp: totalArrestTime, message };
+  };
+
+  // Yes logs it at the moment it was said; no takes it out. Returns why, if it couldn't be.
+  const answerVoiceToCheck = (entryID: { timestamp: number; message: string }, accepted: boolean): string | null => {
+    const isEntry = (e: Event) => e.message === entryID.message && e.timestamp === entryID.timestamp;
+    const entry = events.find(isEntry);
+    const command = entry ? commandToCheck(entry.message) : null;
+    if (!entry || command === null) return "That has already been answered.";
+    const staleROSC = isStaleROSC(entry, events, totalArrestTime);
+    if (accepted && isROSCToCheck(command) && !staleROSC) {
+      if (arrestState !== ArrestState.Active) return arrestState === ArrestState.Rosc ? "ROSC is already logged." : "The arrest has ended.";
+      if (isTimerPaused) return "The arrest is paused.";
+    }
+    saveUndoState();
+    setEvents((all) => all.filter((e) => !isEntry(e)));
+    if (!accepted) return null;
+    performFromVoice(
+      entry.timestamp,
+      () => {
+        const drug = drugToCheck(command);
+        if (isROSCToCheck(command) && staleROSC) {
+          nextEventFromVoiceRef.current = false;
+          logEvent(LATER_ROSC, EventType.Status);
+        } else if (isROSCToCheck(command)) achieveROSC();
+        else if (drug?.name === "Adrenaline" && hadROSC(entry.timestamp, events)) {
+          logOtherDrug(ADRENALINE_AFTER_ROSC, drug.dose, true);
+        } else if (drug?.name === "Adrenaline") logAdrenaline(drug.dose, true);
+        else if (drug?.name === "Amiodarone") logAmiodarone(drug.dose, true);
+        else if (drug?.name === "Lidocaine") logLidocaine(drug.dose, true);
+        else if (drug) logOtherDrug(drug.name, drug.dose, true);
+      },
+      false,
+      // The real time it was said, even when answered after a pause or once the arrest has ended.
+      entry.clock ?? null,
+    );
+    // The second dose is timed from the shocks there had been by then, not by now.
+    if (amiodaroneCount === 0 && drugToCheck(command)?.name === "Amiodarone") {
+      const since = events
+        .filter((e) => e.type === EventType.Shock && e.timestamp > entry.timestamp)
+        .reduce((n, e) => n + (e.message.startsWith("3 Stacked") ? 3 : 1), 0);
+      shockCountForAmiodarone1Ref.current = Math.max(0, shockCount - since);
+    }
+    return null;
   };
 
   // Age and sex said aloud ("65 year old male"). Saved for undo like any other voice action.
@@ -2300,7 +2367,7 @@ const useArrestViewModel = () => {
 
           await setDoc(doc(db, "arrestLogs", logDocRef.id), researchData);
 
-          for (const event of eventsCopy) {
+          for (const event of eventsCopy.filter((e) => commandToCheck(e.message) === null)) {
             await addDoc(collection(db, `arrestLogs/${logDocRef.id}/events`), {
               timestamp: event.timestamp,
               message: event.message,
@@ -2424,7 +2491,7 @@ const useArrestViewModel = () => {
             if (entry.logData.vodTime !== null) researchData.vodTime = entry.logData.vodTime;
 
             await setDoc(doc(db, "arrestLogs", logDocRef.id), researchData);
-            for (const event of entry.events) {
+            for (const event of entry.events.filter((e) => commandToCheck(e.message) === null)) {
               await addDoc(collection(db, `arrestLogs/${logDocRef.id}/events`), {
                 timestamp: event.timestamp,
                 message: event.message,
@@ -2491,7 +2558,7 @@ const useArrestViewModel = () => {
           await setDoc(doc(db, "arrestLogs", logDoc.id), researchData);
 
           const eventsSnap = await getDocs(collection(db, `${logsCollectionPath}/${logDoc.id}/events`));
-          for (const eventDoc of eventsSnap.docs) {
+          for (const eventDoc of eventsSnap.docs.filter((d) => commandToCheck(d.data().message ?? "") === null)) {
             await addDoc(collection(db, `arrestLogs/${logDoc.id}/events`), eventDoc.data());
           }
 
@@ -2803,6 +2870,8 @@ const useArrestViewModel = () => {
     logObservation,
     logDestination,
     logNote,
+    logVoiceToCheck,
+    answerVoiceToCheck,
     setPatientDetails,
     latestObservation,
     logAirwayPlaced: logAirwayPlacedFn,
@@ -2846,6 +2915,7 @@ const useArrestViewModel = () => {
   };
 };
 
+type VoiceEntryID = { timestamp: number; message: string };
 type ArrestViewModelType = ReturnType<typeof useArrestViewModel>;
 const ArrestContext = createContext<ArrestViewModelType | null>(null);
 const useArrest = () => useContext(ArrestContext)!;
@@ -3717,8 +3787,9 @@ const PLIIEModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen
   );
 };
 
-const ResetModalView: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-  const { performReset } = useArrest();
+const ResetModalView: React.FC<{ isOpen: boolean; onClose: () => void; onCheckVoice: () => void }> = ({ isOpen, onClose, onCheckVoice }) => {
+  const { performReset, events } = useArrest();
+  const toCheck = voiceToCheck(events).length;
   const isOffline = !navigator.onLine;
 
   return (
@@ -3735,6 +3806,20 @@ const ResetModalView: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ is
           </div>
         )}
 
+        {/* Never in the way of a reset: they're saved with the log and can be checked in the logbook. */}
+        {toCheck > 0 && (
+          <>
+            <ActionButton
+              title={toCheck === 1 ? "Check 1 voice entry" : `Check ${toCheck} voice entries`}
+              tone="standard"
+              onClick={() => {
+                onClose();
+                onCheckVoice();
+              }}
+            />
+            <p className="text-sm text-gray-500 dark:text-gray-400">They can also be checked later in the Logbook.</p>
+          </>
+        )}
         <ActionButton
           title="Copy, Save & Reset"
           icon={<Clipboard size={18} />}
@@ -4782,9 +4867,8 @@ const VoiceListeningStatus: React.FC<{ holdHint?: string; className?: string }> 
   className = "-mt-4 justify-center",
 }) => {
   const listener = useVoiceListener();
-  const { voiceWakeWord } = useSettings();
   if (!listener.isHandsFreeActive || listener.isPushToTalkActive) return null;
-  const wakeWord = voiceWakeWord === "eresus" ? "eResus" : "Scribe";
+  const wakeWord = "Scribe";
   // Long transcripts are cut from the start so the latest words stay visible.
   return (
     <p
@@ -5889,7 +5973,10 @@ const BottomControlsView: React.FC<{
   onShowSummary: () => void;
   onShowReset: () => void;
 }> = ({ onShowSummary, onShowReset }) => {
-  const { undo, canUndo, isTimerPaused, pauseArrest, resumeArrest, arrestState } = useArrest();
+  const { undo, canUndo, isTimerPaused, pauseArrest, resumeArrest, arrestState, events } = useArrest();
+  // How many voice entries are waiting to be checked there.
+  const toCheck = voiceToCheck(events).length;
+  const summaryTitle = toCheck > 0 ? `Summary · ${toCheck}` : "Summary";
   // The tab bar is hidden during an arrest, so the bar sits on the home indicator instead.
   const tabBarHidden = arrestState === ArrestState.Active || arrestState === ArrestState.Rosc;
 
@@ -5902,13 +5989,13 @@ const BottomControlsView: React.FC<{
         {isTimerPaused ? (
           <>
             <ActionButton title="Resume" tone="primary" icon={<Play size={18} />} height="h-12" onClick={resumeArrest} />
-            <ActionButton title="Summary" tone="standard" height="h-12" onClick={onShowSummary} />
+            <ActionButton title={summaryTitle} tone="standard" height="h-12" onClick={onShowSummary} />
             <ActionButton title="Reset" tone="dangerTint" icon={<RotateCw size={18} />} height="h-12" onClick={onShowReset} />
           </>
         ) : (
           <>
             <ActionButton title="Undo" tone="standard" icon={<Undo size={18} />} height="h-12" onClick={undo} disabled={!canUndo} />
-            <ActionButton title="Summary" tone="standard" height="h-12" onClick={onShowSummary} />
+            <ActionButton title={summaryTitle} tone="standard" height="h-12" onClick={onShowSummary} />
             <ActionButton title="Stop" tone="dangerTint" icon={<Square size={18} />} height="h-12" onClick={pauseArrest} />
           </>
         )}
@@ -6058,7 +6145,7 @@ const ArrestView: React.FC<{
 
   // Voice commands
   // undoDepth: Undo goes back to here, reversing everything from that one phrase.
-  const [voiceFeedback, setVoiceFeedback] = useState<{ id: number; message: string; succeeded: boolean; undoDepth: number | null; offersROSC: boolean } | null>(
+  const [voiceFeedback, setVoiceFeedback] = useState<{ id: number; message: string; succeeded: boolean; undoDepth: number | null; question: VoiceEntryID | null } | null>(
     null,
   );
   const lastVoiceTimeAddedRef = useRef({ at: 0, offset: 0 });
@@ -6078,7 +6165,7 @@ const ArrestView: React.FC<{
     notes: string[];
     stoppedBecause: string | null;
   } | null>(null);
-  const { etco2Unit, voiceHandsFree, voiceWakeWord } = useSettings();
+  const { etco2Unit, voiceHandsFree, voiceSounds, voiceWakeWord } = useSettings();
   const voiceAvailable = useVoiceCommandsAvailable();
 
   // The first time someone adds time before eResus, point them to where earlier shocks and drugs go.
@@ -6108,15 +6195,48 @@ const ArrestView: React.FC<{
   }, [viewModel.isTraumaArrest]);
 
   const bannerTouch = useRef<{ x: number; y: number } | null>(null);
-  const showVoiceFeedback = (message: string, succeeded: boolean, undoDepth: number | null = null, offersROSC = false) => {
+  const showVoiceFeedback = (message: string, succeeded: boolean, undoDepth: number | null = null, question: VoiceEntryID | null = null) => {
     const id = Date.now();
-    setVoiceFeedback({ id, message, succeeded, undoDepth, offersROSC });
+    setVoiceFeedback({ id, message, succeeded, undoDepth, question });
     // Long enough to read and reach Undo mid-compressions, then out of the way; a tap or swipe clears it sooner.
-    const ms = undoDepth !== null || offersROSC ? 10000 : succeeded ? 5000 : 8000;
+    const ms = question !== null ? 15000 : undoDepth !== null ? 10000 : succeeded ? 5000 : 8000;
     setTimeout(() => setVoiceFeedback((current) => (current?.id === id ? null : current)), ms);
   };
 
+  // What happened to a voice command, for anyone not looking at the phone.
+  const playCue = (cue: "logged" | "notLogged" | "check") => {
+    if (voiceSounds) voicePromptPlayer.playCue(cue);
+  };
+
+  // The last "Was that…?", which "Scribe, yes" or "Scribe, no" answers.
+  const voiceQuestionRef = useRef<{ entry: VoiceEntryID; at: number } | null>(null);
+  const answerVoiceQuestion = (entry: VoiceEntryID, accepted: boolean) => {
+    voiceQuestionRef.current = null;
+    const command = commandToCheck(entry.message) ?? "";
+    // Probably the same dose, logged by hand meanwhile: worth a look before it's counted twice.
+    const logged = accepted ? alreadyLogged(entry as Event, viewModel.events) : undefined;
+    if (logged) {
+      playCue("notLogged");
+      showVoiceFeedback(`${logged.message} is already logged. If this was another, answer it in the summary.`, false);
+      return;
+    }
+    const failure = viewModel.answerVoiceToCheck(entry, accepted);
+    playCue(accepted && failure === null ? "logged" : "notLogged");
+    // No Undo on this one: it would sit under a second tap. The Undo below does it.
+    showVoiceFeedback(failure ?? (accepted ? `Logged: ${command}.` : `Removed: ${command}.`), failure === null);
+  };
+
   const handleVoiceTranscript = (candidates: string[]) => {
+    const pending = voiceQuestionRef.current;
+    if (pending && Date.now() - pending.at < 30_000 && candidates.length > 0) {
+      const yes = isConfirmation(candidates[0]);
+      if (yes || isRejection(candidates[0])) {
+        answerVoiceQuestion(pending.entry, yes);
+        return;
+      }
+    }
+    // A later "yes" or "that is wrong" is about this, not the question before it.
+    voiceQuestionRef.current = null;
     const { heard: transcript, parse, takenAs } = interpretVoice(candidates);
     const heard = !transcript ? "Nothing heard." : `Heard “${transcript}”${takenAs ? `, taken as “${takenAs}”` : ""}.`;
 
@@ -6133,8 +6253,20 @@ const ArrestView: React.FC<{
         countUnclear: "For shocks or drugs given before eResus, say so, e.g. “2 shocks before eResus”; nothing logged.",
         roscUnclear: "Not logged. Was that ROSC?",
       }[parse.reason];
-      const canOfferROSC = parse.reason === "roscUnclear" && viewModel.arrestState === ArrestState.Active && !viewModel.isTimerPaused;
-      showVoiceFeedback(`${heard} ${explanation}`, false, null, canOfferROSC);
+      // Close to something, but a guess: kept in the log to check, never logged as given by itself.
+      const canLog =
+        !viewModel.isTimerPaused && (viewModel.arrestState === ArrestState.Active || viewModel.arrestState === ArrestState.Rosc);
+      let suggestion = canLog ? suggestionFor(candidates) : null;
+      if (suggestion === "ROSC" && viewModel.arrestState === ArrestState.Rosc) suggestion = null;
+      if (suggestion !== null) {
+        const entry = viewModel.logVoiceToCheck(transcript, suggestion);
+        voiceQuestionRef.current = { entry, at: Date.now() };
+        playCue("check");
+        showVoiceFeedback(`${heard} Was that “${suggestion}”? Saved to check in the summary.`, false, null, entry);
+      } else {
+        playCue("notLogged");
+        showVoiceFeedback(`${heard} ${explanation}`, false);
+      }
       return;
     }
 
@@ -6200,6 +6332,7 @@ const ArrestView: React.FC<{
     if (voiceRun.notes.length > 0) message += ` ${voiceRun.notes.join(" ")}`;
 
     const succeeded = voiceRun.done.length > 0;
+    playCue(succeeded && !voiceRun.stoppedBecause ? "logged" : "notLogged");
     navigator.vibrate?.(succeeded && !voiceRun.stoppedBecause ? 20 : [30, 50, 30]);
     const canUndo = succeeded && viewModel.undoDepth > voiceRun.depthBefore;
     showVoiceFeedback(message, succeeded, canUndo ? voiceRun.depthBefore : null);
@@ -6501,7 +6634,7 @@ const ArrestView: React.FC<{
             onLogLidocaine={() => handleLogDrug({ type: "lidocaine" })}
             onShowTOR={() => setShowTORModal(true)}
             onShowTrauma={() => setShowTraumaModal(true)}
-            onVoiceTranscript={handleVoiceTranscript}
+            onVoiceTranscript={(candidates) => handleVoiceTranscriptRef.current(candidates)}
           />
         )}
         {viewModel.arrestState === ArrestState.Rosc && (
@@ -6509,7 +6642,7 @@ const ArrestView: React.FC<{
             onShowPdf={onShowPdf}
             onOpenDrugs={openDrugs}
             onShowEtco2={() => setShowEtco2Modal(true)}
-            onVoiceTranscript={handleVoiceTranscript}
+            onVoiceTranscript={(candidates) => handleVoiceTranscriptRef.current(candidates)}
             onQuickDrug={(name, dose) => checkRepeat(name, () => viewModel.logOtherDrug(name, dose, dose !== null))}
           />
         )}
@@ -6546,19 +6679,21 @@ const ArrestView: React.FC<{
               Undo
             </button>
           )}
-          {voiceFeedback.offersROSC && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                if (viewModel.arrestState !== ArrestState.Active || viewModel.isTimerPaused) return;
-                viewModel.performFromVoice(null, viewModel.achieveROSC);
-                // No Undo here: it would sit under a second tap. The Undo below does it.
-                showVoiceFeedback("Logged: ROSC.", true);
-              }}
-              className="px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap bg-tone-accent text-tone-on-accent"
-            >
-              Log ROSC
-            </button>
+          {voiceFeedback.question !== null && (
+            <div className="flex flex-col gap-2">
+              {([["Yes", true], ["No", false]] as const).map(([label, accepted]) => (
+                <button
+                  key={label}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    answerVoiceQuestion(voiceFeedback.question!, accepted);
+                  }}
+                  className="px-4 py-1.5 rounded-lg font-semibold bg-tone-accent text-tone-on-accent"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -6577,8 +6712,13 @@ const ArrestView: React.FC<{
         onClose={() => setShowSummaryModal(false)}
         typeColour={(type) => getEventTypeColor(type as EventType)}
         {...viewModel.summaryInput()}
+        onAnswerVoice={(entry, accepted) => viewModel.answerVoiceToCheck(entry, accepted)}
       />
-      <ResetModalView isOpen={showResetModal} onClose={() => setShowResetModal(false)} />
+      <ResetModalView
+        isOpen={showResetModal}
+        onClose={() => setShowResetModal(false)}
+        onCheckVoice={() => setShowSummaryModal(true)}
+      />
       <HypothermiaModal isOpen={showHypothermiaModal} onClose={() => setShowHypothermiaModal(false)} />
       <Etco2ModalView isOpen={showEtco2Modal} onClose={() => setShowEtco2Modal(false)} />
       <AirwayAdjunctModal isOpen={showAirwayAdjunctModal} onClose={() => setShowAirwayAdjunctModal(false)} />
@@ -6704,13 +6844,58 @@ const LogbookView: React.FC = () => {
     try {
       const eventsCollectionPath = `/artifacts/${appId}/users/${userId}/logs/${log.id}/events`;
       const eventsSnapshot = await getDocs(collection(db, eventsCollectionPath));
-      const fetchedEvents: Event[] = eventsSnapshot.docs.map((d) => d.data() as Event);
+      const fetchedEvents = eventsSnapshot.docs.map((d) => ({ ...(d.data() as Event), docId: d.id }));
       // Newest first, like a live log.
       fetchedEvents.sort((a, b) => b.timestamp - a.timestamp);
       setSelectedLogEvents(fetchedEvents);
     } catch (e) {
       console.error("Error fetching log events: ", e);
       setSelectedLogEvents([]);
+    }
+  };
+
+  // A voice entry answered after the case. The drug counts on the saved log follow; a copy already sent for research
+  // is left as it was sent.
+  const isAnsweringRef = useRef(false);
+  const answerVoice = async (answered: { timestamp: number; message: string }, accepted: boolean) => {
+    const isEntry = (e: Event) => e.message === answered.message && e.timestamp === answered.timestamp;
+    const entry = selectedLogEvents.find(isEntry) as (Event & { docId?: string }) | undefined;
+    if (!entry?.docId || !selectedLog?.id || isAnsweringRef.current) return;
+    if (!navigator.onLine) {
+      window.alert("You're offline. Please answer this when you're back online.");
+      return;
+    }
+    isAnsweringRef.current = true;
+    const logRef = doc(db, `/artifacts/${appId}/users/${userId}/logs/${selectedLog.id}`);
+    const eventRef = doc(db, `/artifacts/${appId}/users/${userId}/logs/${selectedLog.id}/events/${entry.docId}`);
+    const resolved = resolvedInLogbook(entry, accepted, selectedLogEvents);
+    try {
+      const batch = writeBatch(db);
+      if (resolved) {
+        const type = resolved.isDrug ? EventType.Drug : EventType.Status;
+        const field = resolved.counts === "adrenaline" ? "adrenalineCount" : resolved.counts === "amiodarone" ? "amiodaroneCount" : null;
+        const isFirstROSC = resolved.rosc && (selectedLog.roscTime ?? null) === null;
+        batch.update(eventRef, { message: resolved.message, type });
+        if (field) batch.update(logRef, { [field]: increment(1) });
+        if (isFirstROSC) batch.update(logRef, { roscTime: entry.timestamp });
+        if (resolved.rosc && selectedLog.finalOutcome === "Unknown") batch.update(logRef, { finalOutcome: "ROSC" });
+        await batch.commit();
+        setSelectedLog((log: any) => ({
+          ...log,
+          ...(field ? { [field]: (log[field] ?? 0) + 1 } : {}),
+          ...(isFirstROSC ? { roscTime: entry.timestamp } : {}),
+        }));
+        setSelectedLogEvents((all) => all.map((e) => (isEntry(e) ? { ...e, message: resolved.message, type } : e)));
+      } else {
+        batch.delete(eventRef);
+        await batch.commit();
+        setSelectedLogEvents((all) => all.filter((e) => !isEntry(e)));
+      }
+    } catch (e) {
+      console.error("Error answering voice entry: ", e);
+      window.alert("That couldn't be saved. Please try again.");
+    } finally {
+      isAnsweringRef.current = false;
     }
   };
 
@@ -6843,6 +7028,7 @@ const LogbookView: React.FC = () => {
           patientGender={selectedLog.patientGender && selectedLog.patientGender !== "Unknown" ? selectedLog.patientGender : null}
           isLive={false}
           typeColour={(type) => getEventTypeColor(type as EventType)}
+          onAnswerVoice={answerVoice}
         />
       )}
 
@@ -7154,7 +7340,8 @@ const SettingsView: React.FC = () => {
     voiceHandsFree,
     setVoiceHandsFree,
     voiceWakeWord,
-    setVoiceWakeWord,
+    voiceSounds,
+    setVoiceSounds,
   } = useSettings();
   const [voiceCommandsMessage, setVoiceCommandsMessage] = useState<string | null>(null);
 
@@ -7371,18 +7558,15 @@ const SettingsView: React.FC = () => {
               label="Hands-Free Wake Word"
               enabled={voiceHandsFree}
               onChange={setVoiceHandsFree}
-              description={`Say the wake word, then the command: “${voiceWakeWord === "eresus" ? "eResus" : "Scribe"}, adrenaline 1 mg”. The microphone is only on during an active arrest, and the browser shows its microphone indicator while it listens.`}
+              description={`Say the wake word, then the command: “Scribe, adrenaline 1 mg”. The microphone is only on during an active arrest, and the browser shows its microphone indicator while it listens.`}
             />
           )}
-          {voiceCommandsEnabled && voiceHandsFree && (
-            <SegmentedSetting
-              label="Wake Word"
-              value={voiceWakeWord}
-              options={[
-                { value: "scribe", label: "Scribe" },
-                { value: "eresus", label: "eResus" },
-              ]}
-              onChange={(value) => setVoiceWakeWord(value as WakeWord)}
+          {voiceCommandsEnabled && (
+            <SettingToggle
+              label="Sounds for Logged and Not Logged"
+              enabled={voiceSounds}
+              onChange={setVoiceSounds}
+              description="Two rising notes when a voice command is logged, one low note when it isn't, and two level notes when it's kept to check."
             />
           )}
         </div>
@@ -7569,12 +7753,11 @@ const WhatsNewQuickSetup: React.FC = () => {
     setVoiceCommandsEnabled,
     voiceHandsFree,
     setVoiceHandsFree,
-    voiceWakeWord,
     showDosagePrompts,
     setShowDosagePrompts,
   } = useSettings();
   const [message, setMessage] = useState<string | null>(null);
-  const word = voiceWakeWord === "eresus" ? "eResus" : "Scribe";
+  const word = "Scribe";
 
   const toggleVoice = async (enable: boolean) => {
     if (!enable) {

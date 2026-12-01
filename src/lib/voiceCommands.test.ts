@@ -1,7 +1,7 @@
 // Runs the shared phrases in docs/fixtures/voice-commands.json, which the iOS app's tests also use.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { afterWakeWord, interpretVoice, parseVoiceCommand, saysDose, saysShockDelivered } from "./voiceCommands";
+import { afterWakeWord, interpretVoice, isConfirmation, parseVoiceCommand, saysDose, saysShockDelivered, suggestionFor } from "./voiceCommands";
 
 const cases: { heard: string; expected: unknown }[] = JSON.parse(
   readFileSync(new URL("../../docs/fixtures/voice-commands.json", import.meta.url), "utf8"),
@@ -16,12 +16,10 @@ describe("voice command parser", () => {
 describe("wake words", () => {
   it("returns what follows the wake word", () => {
     expect(afterWakeWord("Scribe, adrenaline 1 mg", "scribe")).toBe("adrenaline 1 mg");
-    expect(afterWakeWord("ok so e resus rhythm check VF", "eresus")).toBe("rhythm check vf");
   });
 
   it("ignores speech without the wake word", () => {
     expect(afterWakeWord("adrenaline 1 mg", "scribe")).toBeNull();
-    expect(afterWakeWord("adrenaline 1 mg", "eresus")).toBeNull();
   });
 });
 
@@ -75,5 +73,28 @@ describe("a dose's unit", () => {
   it("is only taken as said when it was", () => {
     expect(saysDose("50 mg", "adrenaline 50")).toBe(false);
     expect(saysDose("50 mcg", "adrenaline 50 micrograms given")).toBe(true);
+  });
+});
+
+describe("did you mean", () => {
+  it.each([
+    ["a me the wrong given", "amiodarone given"],
+    ["a meal run 300 mg given", "amiodarone 300 mg given"],
+    ["rock Romanian 100 mg given", "rocuronium 100 mg given"],
+    ["now Alex 400 µg given", "naloxone 400 mcg given"],
+    ["patient is risk", "ROSC"],
+  ])("%s", (heard, expected) => {
+    expect(suggestionFor([heard])).toBe(expected);
+  });
+  it.each([
+    "adrenaline given", "aspirin 300 mg given", "metaraminol given", "handover given", "the oxygen given", "morning given",
+    "casual 600 µg given", "give a me the wrong", "not a me the wrong given", "a me the wrong", "something else given", "medicine given", "training given",
+  ])("%s isn't offered as anything", (heard) => {
+    expect(suggestionFor([heard])).toBeNull();
+  });
+  it("knows a yes", () => {
+    expect(isConfirmation("Yes.")).toBe(true);
+    expect(isConfirmation("yes but not yet")).toBe(false);
+    expect(isConfirmation("no")).toBe(false);
   });
 });

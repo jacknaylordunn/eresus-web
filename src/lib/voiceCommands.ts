@@ -50,13 +50,10 @@ export interface VoiceParse {
   reason: VoiceReason | null;
 }
 
-// Wake words for hands-free listening. Recognisers spell "eResus" in several ways.
+// Only "Scribe". "eResus" was tried: recognition rarely wrote it, and once helped to, it woke for ordinary talk of
+// "the resus team" and "the resus bag".
 export const WAKE_WORDS = {
   scribe: ["scribe", "scribes", "scrybe", "skribe", "subscribe"],
-  // How recognition writes "ee-resus" in practice. Never "a resus" or bare "resus", which come up in ordinary talk.
-  eresus: ["eresus", "e resus", "ee resus", "eee resus", "e reesus", "ee reesus", "e re sus", "e res us", "e rescues",
-    "e rescue", "eresas", "erisus", "e risus", "iresus", "i resus", "e recess", "ee recess", "e reces", "he resus",
-    "e reeses", "erie sus"],
 } as const;
 
 export type WakeWord = keyof typeof WAKE_WORDS;
@@ -141,8 +138,8 @@ const PHRASES: [string, Kind][] = [
   ...["iv", "i v", "cannula", "cannulated", "venflon"].map((p): [string, Kind] => [p, { type: "access", route: "IV" }]),
   ...["io", "i o", "intraosseous", "ez io", "ezio"].map((p): [string, Kind] => [p, { type: "access", route: "IO" }]),
   ...["etco2", "et co2", "etco 2", "et co 2", "e t c o 2", "e t co2", "end tidal", "end tidal co2", "co2", "capnography",
-    "entitled", "end title", "and tidal", "in tidal",
-    "entitled co2", "end title co2", "and tidal co2", "in tidal co2"].map((p): [string, Kind] => [p, { type: "etco2" }]),
+    "entitled", "end title", "and tidal", "in tidal", "and title", "in title",
+    "and title co2", "entitled co2", "end title co2", "and tidal co2", "in tidal co2"].map((p): [string, Kind] => [p, { type: "etco2" }]),
 
   // Other Meds, by the name on the list. Short forms that are easily misheard in noise ("mag", "sux", "roc",
   // "calc") are left out on purpose. Bare "glucose" is a reading (below), not the drug.
@@ -247,9 +244,9 @@ const QUESTION_PAIRS: [string, string][] = [
 // Words near a mention that mean it hasn't happened (yet).
 const NOT_GIVEN_BEFORE = new Set([
   "no", "not", "without", "hold", "withhold", "withholding", "holding", "draw", "drawing", "prepare", "preparing",
-  "get", "getting", "need", "needs", "want", "skip", "failed", "failure", "unable", "lost", "charging", "charge", "nil",
+  "get", "getting", "need", "needs", "want", "skip", "failed", "failure", "unable", "lost", "charging", "charge", "nil", "allergic", "allergy", "allergies", "takes", "taking", "prescribed",
 ]);
-const NOT_GIVEN_AFTER = new Set(["due", "next", "ready", "needed", "drawn", "prepared", "soon", "failed", "not"]);
+const NOT_GIVEN_AFTER = new Set(["due", "next", "ready", "needed", "drawn", "prepared", "soon", "failed", "not", "yet", "advice", "advise"]);
 const INSTRUCTION_BEFORE = new Set(["give", "giving", "administer"]);
 const INSTRUCTION_AFTER = new Set(["please"]);
 
@@ -285,7 +282,7 @@ const UNITS: [string, string][] = [
   ["grams", "g"], ["gram", "g"], ["millilitres", "ml"], ["milliliters", "ml"], ["mls", "ml"], ["ml", "ml"],
   ["millimoles", "mmol"], ["millimole", "mmol"], ["mmol", "mmol"], ["units", "units"], ["unit", "units"],
   ["litres", "L"], ["litre", "L"], ["liters", "L"], ["liter", "L"],
-  ["gauge", "G"], ["g", "G"],
+  ["g", "g"], ["gauge", "G"],
 ];
 
 const UNIT_FOR: Record<string, Kind["type"]> = {
@@ -340,8 +337,12 @@ export const formatNumber = (n: number): string => String(Math.round(n * 100) / 
 export const normalise = (text: string): string[] => {
   let s = text.toLowerCase().replace(/[’‘]/g, "'");
   s = s.replace(/n't\b/g, " not").replace(/'ve\b/g, " have").replace(/'re\b/g, " are").replace(/'ll\b/g, " will").replace(/'s\b/g, " is");
+  // "400 µg" is micrograms, whichever of the two "µ" characters it's written with.
+  s = s.replace(/[\u00b5\u03bc]g\b/g, " micrograms ");
   // "10%" stays a percentage, so "10% glucose" is the drug rather than a BM of 10.
   s = s.replace(/%/g, " percent ");
+  // ".4" has lost its first figure ("2.4"), so it isn't a number at all.
+  s = s.replace(/(^|\s)\.(\d)/g, "$1 dot $2");
   // Dots go unless they're a decimal point: "v.f." -> "vf", "4.2" stays.
   s = s.replace(/(?<!\d)\.|\.(?!\d)/g, "");
   // Keep "14:52"; anything else that isn't a letter, digit or decimal point is a space.
@@ -523,23 +524,95 @@ const findPhrase = (tokens: string[], phrases: string[]): { start: number; end: 
 
 const DRUG_WORDS = new Set(PHRASES.filter(([, k]) => k.type === "drug" || k.type === "otherDrug").map(([p]) => p.split(" ")[0]));
 const OXYGEN_WORDS = new Set(["oxygen", "o2", "fio2", "flow"]);
-// Said by themselves, or nothing else in the phrase.
-const ROSC_MISHEARINGS = new Set([
-  "risk", "ross", "roque", "rusk", "patient is rusk", "patient is risk", "patient is ross", "patient is roque", "we have risk", "we have ross", "we have got risk", "we have got ross",
-]);
+// How "ROSC" comes out, by itself or as "patient is…", "we have…", with nothing else in the phrase.
+const ROSC_SOUNDS = new Set(["risk", "ross", "roque", "rusk", "rock", "rosque", "roscoe"]);
+const mayBeROSC = (tokens: string[]): boolean =>
+  ROSC_SOUNDS.has(tokens[tokens.length - 1]) &&
+  ["", "log", "patient is", "patient has", "the patient has", "we have", "we have got", "got"].includes(tokens.slice(0, -1).join(" "));
 // Never taken from one of the recogniser's other readings: a guess on top of a guess.
 const MISHEARING_PHRASES = [
   "i m adore and", "i m adore on", "i am adore and", "sicily", "log gel", "eye gel", "entitled", "end title",
-  "and tidal", "in tidal", "steamy", "stemmy", "set", "sets", "stats", "shot", "shots",
+  "and tidal", "in tidal", "and title", "in title", "steamy", "stemmy", "set", "sets", "stats", "shot", "shots",
 ];
 
-const correctMishearings = (tokens: string[]): string[] => {
+// What recognition has been seen to write, and what was said. "|" separates alternatives, "#" is any number,
+// and "=" keeps the word as it was. Only ever wording that couldn't sensibly mean anything else there.
+const REWRITES = ([
+  ["canula|canulla|cannulla|cannular", "cannula"],
+  ["# nls", "= ml"],
+  ["# sharks|shops", "= shocks"],
+  ["rhythm shack|shag|shake|chick|chack", "= check"],
+  ["shop|shack|shark|chalk delivered|given", "shock delivered"],
+  ["no shock advice", "no shock advised"],
+  ["recess started", "resus started"],
+  ["free alert", "pre alert"],
+  ["# jules|jewels|goals", "= joules"],
+  ["to|too 50 ml|mls", "to"],
+  ["into baited|bated", "intubated"],
+  ["pray alert", "pre alert"],
+  ["pray a lot given", "pre alert given"],
+  ["love fluids", "log fluids"],
+  ["thoraco stomy", "thoracostomy"],
+  ["thoraco stomies", "thoracostomies"],
+  ["an exam|amick acid", "tranexamic acid"],
+  ["exam|amick acid", "tranexamic acid"],
+  ["lift|lyft hand|arm|forearm|wrist|tibia|humerus|leg|ac", "left ="],
+  ["ion|island left|right tibia|tibial|humerus|humeral", "io = ="],
+  ["i own left|right tibia|tibial|humerus|humeral", "io = ="],
+  ["check|is|was|still a sisterly", "= asystole"],
+  ["check|is|was|still sisterly|sicily", "= asystole"],
+  ["rhythm check|is|was pda|pa", "= = pea"],
+  ["rhythm check was|is pda|pa", "= = = pea"],
+  ["patient is in pda|pa", "= = = pea"],
+  ["is|still|in a pda", "= = pea"],
+  ["still|in pda", "= pea"]
+] as [string, string][]).map(([pattern, replacement]) => ({
+  pattern: pattern.split(" ").map((w) => w.split("|")),
+  replacement: replacement.split(" "),
+}));
+
+const rewrite = (tokens: string[]): string[] => {
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    const rule = REWRITES.find(
+      ({ pattern }) =>
+        i + pattern.length <= tokens.length &&
+        pattern.every((words, k) => (words[0] === "#" ? isNumber(tokens[i + k]) : words.includes(tokens[i + k]))),
+    );
+    if (!rule) {
+      out.push(tokens[i]);
+      i += 1;
+      continue;
+    }
+    // An "=" before any new word is the word in that place; one after is counted from the end.
+    const shift = rule.pattern.length - rule.replacement.length;
+    const before = (k: number) => rule.replacement.slice(0, k).every((w) => w === "=");
+    rule.replacement.forEach((word, k) => out.push(word === "=" ? tokens[i + (before(k) ? k : k + shift)] : word));
+    i += rule.pattern.length;
+  }
+  return out;
+};
+
+const correctMishearings = (heard: string[]): string[] => {
+  // Only as the whole phrase: "a boy aged 3 arrested" is an age.
+  if (["3 arrested", "patient 3 arrested", "patient has 3 arrested"].includes(heard.join(" "))) return ["re", "arrested"];
+  const tokens = rewrite(heard);
   const hasECG = tokens.some((t) => ["lead", "leads", "ecg"].includes(t));
   const hasHistory = findPhrase(tokens, HISTORY_MARKERS) !== null;
   return tokens.map((t, i) => {
     if (t === "sicily") return tokens.length === 1 ? "asystole" : t;
     if (t === "steamy" || t === "stemmy") return hasECG || tokens.length === 1 ? "stemi" : t;
-    if (t === "set" || t === "sets" || t === "stats") {
+    if (["semi", "demi", "timmy", "tammy"].includes(t)) {
+      return hasECG && ["shows", "showing", "is", "no", "a"].includes(tokens[i - 1] ?? "") ? "stemi" : t;
+    }
+    // A short "s" word then a believable percentage, at the start: nothing else is said that way.
+    if (["sad", "such", "send", "sass", "sets", "sabse", "sack", "sacks", "says", "sat"].includes(t)) {
+      const value = Number(tokens[1]);
+      if (i !== 0 || !isNumber(tokens[1]) || value < 70 || value > 100 || tokens[2] !== "percent") return t;
+      // "88 percent on oxygen" is a reading; "100 percent oxygen" is the oxygen.
+      return tokens[3] === "on" || !tokens.slice(3).some((w) => OXYGEN_WORDS.has(w)) ? "sats" : t;
+    }
+    if (t === "set" || t === "stats") {
       const at = ["is", "are", "of", "at"].includes(tokens[i + 1] ?? "") ? i + 2 : i + 1;
       if (!isNumber(tokens[at])) return t;
       const value = Number(tokens[at]);
@@ -548,14 +621,14 @@ const correctMishearings = (tokens: string[]): string[] => {
       const near = tokens.slice(Math.max(0, i - 3), at + 4);
       return value >= 70 && value <= 100 && tokens[at + 1] === "percent" && !near.some((w) => OXYGEN_WORDS.has(w)) ? "sats" : t;
     }
-    if (t === "shot" || t === "shots") {
+    if (["shot", "shots", "shop", "shark", "sharks"].includes(t)) {
       // "One shot" among what was done before eResus is a shock, unless it's a drug or a gunshot.
       const before = tokens[i - 1];
       const count = before !== undefined && /^\d+$/.test(before) ? Number(before) : 0;
       const after = tokens[i + 1] ?? "";
       if (!hasHistory || count < 1 || count > 10 || ["of", "to", "in", "wound", "wounds"].includes(after)) return t;
       if (DRUG_WORDS.has(after) || DRUG_WORDS.has(tokens[i - 2] ?? "")) return t;
-      return t === "shot" ? "shock" : "shocks";
+      return t === "shots" || t === "sharks" ? "shocks" : "shock";
     }
     return t;
   });
@@ -625,6 +698,113 @@ export interface VoiceInterpretation {
   takenAs: string | null;
 }
 
+// "Did you mean…?"
+// A drug name that came out as other words ("a meal the wrong given"), offered to be confirmed by a tap or by
+// saying yes. Never logged by itself: the sound is close, but it's still a guess.
+export const suggestionFor = (candidates: string[]): string | null => {
+  if (candidates.length === 0) return null;
+  const { reason } = parseVoiceCommand(candidates[0]);
+  if (reason !== "nothing" && reason !== "roscUnclear") return null;
+  if (candidates.slice(0, 4).some((heard) => parseVoiceCommand(heard).reason === "roscUnclear")) return "ROSC";
+  const guards = [QUESTION_STARTS, SUGGESTION_WORDS, NOT_GIVEN_BEFORE, NOT_GIVEN_AFTER, INSTRUCTION_BEFORE, INSTRUCTION_AFTER,
+    new Set(["hand", "handover", "report", "update", "family", "oxygen", "airway"])];
+  for (const heard of candidates.slice(0, 4)) {
+    const words = correctMishearings(normalise(heard));
+    if (words.length > 9 || words[words.length - 1] !== "given" || words.some((w) => guards.some((g) => g.has(w)))) continue;
+    words.pop();
+    while (words.length && ["second", "first", "another", "more", "of"].includes(words[0])) words.shift();
+    let dose = "";
+    let milligrams: number | null = null;
+    const quantities = findQuantities(words);
+    const quantity = quantities[quantities.length - 1];
+    if (quantity?.unit && UNIT_FOR[quantity.unit] === "drug") {
+      dose = ` ${formatDose(quantity.value, quantity.unit)}`;
+      // A volume, or a dose per kilogram, can't be checked.
+      const scale = ({ mg: 1, mcg: 0.001, g: 1000 } as Record<string, number>)[quantity.unit];
+      if (scale === undefined) continue;
+      milligrams = quantity.value * scale;
+      words.splice(quantity.start, quantity.end - quantity.start);
+    } else if (words.some((w) => isNumber(w))) continue;
+    if (words.length < 1 || words.length > 5) continue;
+    const heardSound = soundOf(words.join(""));
+    const scored = [...Object.keys(SUGGESTABLE), ...LOOKALIKES]
+      .map((name) => ({ name, by: difference(heardSound, soundOf(name)) }))
+      .sort((a, b) => a.by - b.by);
+    const closest = scored[0];
+    const believable = SUGGESTABLE[closest.name];
+    if (closest.by > 0.25 || scored[1].by <= closest.by || !believable) continue;
+    if (milligrams !== null && (milligrams < believable[0] || milligrams > believable[1])) continue;
+    return `${closest.name}${dose} given`;
+  }
+  return null;
+};
+
+export const isConfirmation = (transcript: string): boolean =>
+  ["yes", "yeah", "yep", "yes please", "confirm", "confirmed", "correct", "that is right", "yes log it", "log it", "yes confirm"].includes(
+    normalise(transcript).join(" "),
+  );
+
+export const isRejection = (transcript: string): boolean =>
+  ["no", "nope", "no thanks", "wrong", "that is wrong", "incorrect", "no remove it", "remove it"].includes(normalise(transcript).join(" "));
+
+// Adult doses in mg that would be believable, so "ketamine 600 micrograms" is never offered.
+const SUGGESTABLE: Record<string, [number, number]> = {
+  adrenaline: [0.01, 5],
+  amiodarone: [150, 900],
+  lidocaine: [20, 200],
+  atropine: [0.1, 3],
+  naloxone: [0.1, 4],
+  ketamine: [5, 400],
+  midazolam: [0.5, 20],
+  fentanyl: [0.01, 0.5],
+  rocuronium: [20, 200],
+  suxamethonium: [20, 250],
+  tenecteplase: [20, 60],
+  alteplase: [10, 100],
+  hydrocortisone: [50, 300],
+  ondansetron: [4, 8],
+  flumazenil: [0.1, 1],
+  "tranexamic acid": [500, 2000],
+  noradrenaline: [0.005, 20],
+};
+// Drugs eResus doesn't list by voice: when one of these is closest, nothing is offered.
+const LOOKALIKES = ["aspirin", "metaraminol", "ephedrine", "paracetamol", "heparin", "clopidogrel", "ticagrelor", "furosemide",
+  "diazepam", "lorazepam", "chlorphenamine", "benzylpenicillin", "ceftriaxone", "cefotaxime", "amoxicillin", "aminophylline",
+  "mannitol", "metoprolol", "labetalol", "esmolol", "vasopressin", "dobutamine", "etomidate", "thiopental", "glyceryl trinitrate",
+  "metoclopramide", "cyclizine", "dexamethasone", "levetiracetam", "phenytoin", "digoxin", "adenosine", "morphine", "propofol",
+  "glucagon", "insulin", "fibrinogen", "magnesium", "calcium", "oxytocin", "ergometrine",
+  // Ordinary words that sound close to one.
+  "medicine", "medication", "medicines", "training", "morning", "mandarin", "madeira"];
+
+// The consonants as they sound, so words that sound alike look alike: "amiodarone" and "a me order on" are MDRN, MRDRN.
+const soundOf = (text: string): string[] => {
+  let s = text.toLowerCase().replace(/[^a-z]/g, "");
+  for (const [from, to] of [["ph", "f"], ["th", "d"], ["sch", "x"], ["sh", "x"], ["ch", "x"], ["ck", "k"], ["qu", "k"], ["ng", "n"],
+    ["ce", "s"], ["ci", "s"], ["cy", "s"]]) s = s.split(from).join(to);
+  const same: Record<string, string> = { c: "k", q: "k", g: "k", z: "s", t: "d", p: "b", v: "f", j: "x" };
+  const out: string[] = [];
+  for (const letter of s) {
+    if ("aeiouwhy".includes(letter)) continue;
+    const heard = same[letter] ?? letter;
+    if (out[out.length - 1] !== heard) out.push(heard);
+  }
+  return out;
+};
+
+// 0 the same, 1 nothing alike. Must start alike, and short words are never close enough.
+const difference = (a: string[], b: string[]): number => {
+  if (a.join("") === b.join("")) return 0;
+  if (a.length < 3 || b.length < 4 || a[0] !== b[0]) return 1;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length] / Math.max(a.length, b.length);
+};
+
 const canComeFromOtherReading = (action: VoiceAction): boolean =>
   ["drug", "otherDrug", "analyse", "rhythm", "shock", "airway", "access", "etco2"].includes(action.type) ||
   (action.type === "observation" && action.value !== "No STEMI");
@@ -691,6 +871,13 @@ const findQuantities = (tokens: string[]): Quantity[] => {
         break;
       }
     }
+    // "20 g" beside a cannula is its gauge; anywhere else it's grams.
+    const number = Number(tokens[i]);
+    if (unit === "g" && tokens[i + 1] === "g" && number >= 14 && number <= 26 &&
+        tokens.some((t) => ["iv", "cannula", "cannulated", "venflon", "io"].includes(t)) &&
+        !tokens.some((t) => DRUG_WORDS.has(t) || t === "glucose" || t === "dextrose")) {
+      unit = "G";
+    }
     if (unit && UNIT_FOR[unit] === "drug") {
       for (const phrase of PER_KG) {
         const matched = matchAt(tokens, i + length, phrase);
@@ -733,7 +920,7 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
   if (all.some((w) => SUGGESTION_WORDS.has(w))) return nothing("notGiven");
 
   if (findPhrase(all, DOWNTIME_PHRASES)) return nothing("downtime");
-  if (ROSC_MISHEARINGS.has(all.slice(all.findIndex((t) => t !== "log")).join(" "))) return nothing("roscUnclear");
+  if (mayBeROSC(all)) return nothing("roscUnclear");
 
   // A handover names when the arrest was confirmed. Its time belongs to that, not to the actions.
   const removed = new Set<number>();
@@ -852,6 +1039,26 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
     if (m.kind.type === "undo" || m.kind.type === "access") return true;
     // A reading is a reading ("12 lead, no STEMI"); a missing number is handled when it's built.
     if (m.kind.type === "observation") return true;
+    // "He was shocked by the neighbour", "by the news": not a shock being delivered now.
+    if (
+      m.kind.type === "shock" &&
+      tokens[m.end] === "by" &&
+      tokens[m.end - 1] === "shocked" &&
+      m.count === undefined &&
+      !["cfr", "crew", "aed", "us", "me"].includes(tokens[m.end + 1] ?? "")
+    ) {
+      droppedAsNotGiven = true;
+      return false;
+    }
+    // "Two more minutes then rhythm check" is a plan.
+    if (
+      m.kind.type === "analyse" &&
+      ["then", "than", "until", "till", "to"].includes(tokens[m.start - 1] ?? "") &&
+      ["minute", "minutes", "seconds"].includes(tokens[m.start - 2] ?? "")
+    ) {
+      droppedAsNotGiven = true;
+      return false;
+    }
     const previousEnd = index > 0 ? mentions[index - 1].end : 0;
     const nextStart = index + 1 < mentions.length ? mentions[index + 1].start : tokens.length;
     const before = tokens.slice(Math.max(previousEnd, m.start - 2), m.start);
@@ -955,6 +1162,8 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
           if (!addGiven("shock", m.count ?? 1)) return nothing("conflict");
           break;
         }
+        // "Shocks" with no number isn't one shock just delivered.
+        if (tokens.slice(m.start, m.end).join(" ") === "shocks" && !m.quantities.some((q) => q.unit === "J")) return nothing("countUnclear");
         const q = m.quantities[0];
         const energy = q && (q.unit === "J" || q.value >= 50) ? `${formatNumber(q.value)} J` : null;
         if (shockIndex >= 0) {
@@ -975,16 +1184,23 @@ export const parseVoiceCommand = (transcript: string): VoiceParse => {
         // logged beside a drug when it's said outright ("IO in", "IV access", a gauge).
         const besideDrug =
           kept.some((o) => (o.kind.type === "drug" || o.kind.type === "otherDrug") && gapBetween(tokens, o, m) <= 3) ||
-          window.some((w) => w.startsWith("fluid"));
+          window.some((w) => w.startsWith("fluid")) ||
+          // "1 mg given IV" whose drug wasn't caught.
+          (!kept.some((o) => o.kind.type === "drug" || o.kind.type === "otherDrug") &&
+            findLocation(tokens, m) === null &&
+            findQuantities(tokens).some((q) => ["mg", "mcg", "g"].includes(q.unit ?? "")));
         const after = tokens.slice(m.end, Math.min(tokens.length, m.end + 2));
         const saysAccess = window.some((w) => ACCESS_WORDS.has(w)) || after.includes("in") || gaugeQuantity !== undefined;
         if (besideDrug && !saysAccess) break;
+        // An IO isn't put in a hand: that site was misheard.
+        const site = findLocation(tokens, m);
+        const impossible = kind.route === "IO" && /(hand|wrist|forearm|ac|ej|foot)$/i.test(site ?? "");
         actions.push({
           type: "access",
           route: kind.route,
           successful,
           gauge: gaugeQuantity ? `${formatNumber(gaugeQuantity.value)}G` : null,
-          location: findLocation(tokens, m),
+          location: impossible ? null : site,
         });
         break;
       }

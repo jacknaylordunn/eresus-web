@@ -3717,5 +3717,781 @@
    "time": null,
    "reason": null
   }
+ },
+ {
+  "heard": "tranexamic acid 1 g given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Tranexamic acid",
+     "dose": "1 g"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "TXA 1g given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Tranexamic acid",
+     "dose": "1 g"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "naloxone 400 µg given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Naloxone",
+     "dose": "400 mcg"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "atropine 600 μg given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Atropine",
+     "dose": "600 mcg"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "calcium chloride 10 NLS given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Calcium chloride 10%",
+     "dose": "10 ml"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "canula in right forearm 18 gauge",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IV",
+     "successful": true,
+     "gauge": "18G",
+     "location": "Right forearm"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "cannula in left hand 20 g",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IV",
+     "successful": true,
+     "gauge": "20G",
+     "location": "Left hand"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "IV access lift hand",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IV",
+     "successful": true,
+     "gauge": null,
+     "location": "Left hand"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "ION right tibia",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IO",
+     "successful": true,
+     "gauge": null,
+     "location": "Right tibia"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "rhythm shack VF",
+  "expected": {
+   "actions": [
+    {
+     "type": "analyse"
+    },
+    {
+     "type": "rhythm",
+     "rhythm": "VF"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "rhythm check PDA",
+  "expected": {
+   "actions": [
+    {
+     "type": "analyse"
+    },
+    {
+     "type": "rhythm",
+     "rhythm": "PEA"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "rhythm check PA",
+  "expected": {
+   "actions": [
+    {
+     "type": "analyse"
+    },
+    {
+     "type": "rhythm",
+     "rhythm": "PEA"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "rhythm check a sisterly",
+  "expected": {
+   "actions": [
+    {
+     "type": "analyse"
+    },
+    {
+     "type": "rhythm",
+     "rhythm": "Asystole"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "the PA is here",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "shop delivered",
+  "expected": {
+   "actions": [
+    {
+     "type": "shock",
+     "energy": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "patient is in VF shop delivered",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "VF"
+    },
+    {
+     "type": "shock",
+     "energy": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "sad 96%",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "spo2",
+     "value": "96%"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "sad 88% on oxygen",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "spo2",
+     "value": "88%"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "such 96%",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "spo2",
+     "value": "96%"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "set 100% oxygen",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "oxygen saturation target 94%",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "12 lead shows semi",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "12 lead shows Timmy",
+  "expected": {
+   "actions": [
+    {
+     "type": "observation",
+     "kind": "ecg",
+     "value": "STEMI"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "patient three arrested",
+  "expected": {
+   "actions": [
+    {
+     "type": "rearrest"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "pray a lot given",
+  "expected": {
+   "actions": [
+    {
+     "type": "preAlert"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "into baited",
+  "expected": {
+   "actions": [
+    {
+     "type": "airway",
+     "device": "ett"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "left sided thoraco Stomy",
+  "expected": {
+   "actions": [
+    {
+     "type": "procedure",
+     "procedure": "Thoracostomy (left)"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "try an exam acid 1 g given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Tranexamic acid",
+     "dose": "1 g"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "no shock advised yet hold on",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "notGiven"
+  }
+ },
+ {
+  "heard": "two more minutes then rhythm check",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "notGiven"
+  }
+ },
+ {
+  "heard": "adrenaline given then rhythm check",
+  "expected": {
+   "actions": [
+    {
+     "type": "drug",
+     "drug": "adrenaline",
+     "dose": null
+    },
+    {
+     "type": "analyse"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "start 10 minutes ago to shocks one adrenaline",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "countUnclear"
+  }
+ },
+ {
+  "heard": "shocks adrenaline given",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "countUnclear"
+  }
+ },
+ {
+  "heard": "add 10 minutes before arrival and one shop",
+  "expected": {
+   "actions": [
+    {
+     "type": "addTime",
+     "minutes": 10,
+     "sinceConfirmed": false
+    },
+    {
+     "type": "given",
+     "item": "shock",
+     "count": 1
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "patient has risk",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "patient is rock",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "rock",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "roscUnclear"
+  }
+ },
+ {
+  "heard": "aspirin 300 mg given",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "metaraminol given",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "Rezza started 10 minutes ago two sharks one adrenaline",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "countUnclear"
+  }
+ },
+ {
+  "heard": "he's allergic to morphine",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "notGiven"
+  }
+ },
+ {
+  "heard": "dad was shocked by the news",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "notGiven"
+  }
+ },
+ {
+  "heard": "rhythm check shock advice",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "notGiven"
+  }
+ },
+ {
+  "heard": "rhythm check no shock advice",
+  "expected": {
+   "actions": [
+    {
+     "type": "analyse"
+    },
+    {
+     "type": "rhythm",
+     "rhythm": "Non-shockable"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "a 1 mg given IV",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "IO in left hand",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IO",
+     "successful": true,
+     "gauge": null,
+     "location": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "VF shock delivered at 200 goals",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "VF"
+    },
+    {
+     "type": "shock",
+     "energy": "200 J"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "intubated and title of 5.1",
+  "expected": {
+   "actions": [
+    {
+     "type": "airway",
+     "device": "ett"
+    },
+    {
+     "type": "etco2",
+     "value": 5.1,
+     "unit": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "recess started 15 minutes ago",
+  "expected": {
+   "actions": [
+    {
+     "type": "started",
+     "time": {
+      "secondsAgo": 900
+     }
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "free alert given",
+  "expected": {
+   "actions": [
+    {
+     "type": "preAlert"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "to 50 MLS of salon given",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "to 50 mls of saline given",
+  "expected": {
+   "actions": [
+    {
+     "type": "otherDrug",
+     "drug": "Sodium chloride 0.9%",
+     "dose": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "entitled .4",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "shock deliver when clear",
+  "expected": {
+   "actions": [
+    {
+     "type": "shock",
+     "energy": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "boy aged 3 arrested 10 minutes ago",
+  "expected": {
+   "actions": [
+    {
+     "type": "patient",
+     "age": "3",
+     "sex": null
+    }
+   ],
+   "time": {
+    "secondsAgo": 600
+   },
+   "reason": null
+  }
+ },
+ {
+  "heard": "send 100% oxygen",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "sub 90%",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "2 shocks by AED before eResus",
+  "expected": {
+   "actions": [
+    {
+     "type": "given",
+     "item": "shock",
+     "count": 2
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "shock delivered by crew",
+  "expected": {
+   "actions": [
+    {
+     "type": "shock",
+     "energy": null
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "glucose 20 g IV",
+  "expected": {
+   "actions": [],
+   "time": null,
+   "reason": "nothing"
+  }
+ },
+ {
+  "heard": "VF shocks 200 J adrenaline 1 mg given",
+  "expected": {
+   "actions": [
+    {
+     "type": "rhythm",
+     "rhythm": "VF"
+    },
+    {
+     "type": "shock",
+     "energy": "200 J"
+    },
+    {
+     "type": "drug",
+     "drug": "adrenaline",
+     "dose": "1 mg"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
+ },
+ {
+  "heard": "IO left humerus flushed with 10 ml",
+  "expected": {
+   "actions": [
+    {
+     "type": "access",
+     "route": "IO",
+     "successful": true,
+     "gauge": null,
+     "location": "Left humerus"
+    }
+   ],
+   "time": null,
+   "reason": null
+  }
  }
 ]

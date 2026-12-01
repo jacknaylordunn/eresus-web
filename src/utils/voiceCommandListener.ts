@@ -223,9 +223,10 @@ class VoiceCommandListener {
       }
       return;
     }
-    // Recognisers also repeat results with nothing new in them, which mustn't keep it waiting.
-    if (!changed && this.state.heardWakeWord) return;
+    // Recognisers also repeat results with nothing new in them, which mustn't keep it waiting, though the final
+    // one can bring other readings of the same words.
     this.pendingCommands = commands.filter(Boolean);
+    if (!changed && this.state.heardWakeWord) return;
     if (!this.state.heardWakeWord) {
       this.latestEnd = Date.now() + 12_000;
       this.update({ heardWakeWord: true });
