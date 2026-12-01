@@ -1320,7 +1320,8 @@ const useArrestViewModel = () => {
   // Session Persistence
   useEffect(() => {
     if (arrestState === ArrestState.Pending) {
-      localStorage.removeItem(ARREST_SESSION_KEY);
+      // Kept until the crew answers the recovery prompt: a second reload mustn't lose the arrest.
+      if (!showRecoveryPrompt) localStorage.removeItem(ARREST_SESSION_KEY);
       return;
     }
     const session = {
@@ -1365,6 +1366,7 @@ const useArrestViewModel = () => {
     }
   }, [
     arrestState,
+    showRecoveryPrompt,
     timeOffset,
     uiState,
     events,
