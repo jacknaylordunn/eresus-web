@@ -754,7 +754,7 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
     <div className="flex flex-col h-full bg-background text-foreground">
       {/* ===== HEADER — matches iOS HeaderView for NLS ===== */}
       <div 
-        className={`relative z-10 px-4 pt-4 pb-3 shadow-md transition-colors duration-300 ${
+        className={`relative z-10 px-4 pt-4 pb-3 wide:py-2 shadow-md transition-colors duration-300 ${
           isStopped 
             ? 'bg-tone-alert/20' 
             : isDue 
@@ -763,7 +763,7 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
         }`}
         onClick={() => { if (isDue) reassessPatient(); }}
       >
-        <div className="flex justify-between items-center mb-2">
+        <div className="flex justify-between items-center mb-2 wide:mb-0 wide:min-h-16">
           <div>
             <div>
               {isDue ? (
@@ -831,18 +831,8 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
       </div>
 
       {/* ===== MAIN CONTENT ===== */}
-      <div className="flex-grow overflow-y-auto px-4 pb-40 space-y-4 pt-4 bg-background">
+      <div className="flex-grow overflow-y-auto px-4 pb-40 space-y-4 pt-4 wide-short:pt-2 bg-background">
         
-        {/* NLS Square Timer (matches iOS NLSSquareTimerView) */}
-        {isActive && (
-          <div className={`transition-opacity ${isStopped ? 'opacity-50 pointer-events-none' : ''}`}>
-            <div className="relative flex justify-center pt-2">
-              <NLSSquareTimer time={cprTime} totalDuration={nlsCycleDuration} />
-              <VoicePromptButton enabled={voicePrompts?.enabled ?? false} className="bottom-0 left-0" />
-            </div>
-          </div>
-        )}
-
         {/* ===== PENDING — Birth type selection ===== */}
         {arrestState === NLSArrestState.Pending && !showRecoveryPrompt && (
           <div className="space-y-4 pt-4">
@@ -873,6 +863,13 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
         {/* ===== ACTIVE WIZARD CONTENT (dimmed when paused) ===== */}
         {isActive && (
           <div className={`space-y-4 transition-opacity ${isStopped ? 'opacity-50 pointer-events-none' : ''}`}>
+            {/* The timer, beside the questions when the screen is wider than tall (matches iOS). */}
+            <div className="space-y-4 wide:space-y-0 wide:flex wide:items-start wide:gap-4">
+            <div className="relative flex justify-center pt-2 wide:pt-0 wide:w-56 wide:shrink-0 wide:pb-14 wide-short:pb-12">
+              <NLSSquareTimer time={cprTime} totalDuration={nlsCycleDuration} />
+              <VoicePromptButton enabled={voicePrompts?.enabled ?? false} className="bottom-0 left-0" />
+            </div>
+            <div className="min-w-0 wide:flex-1">
             {/* WIZARD CARD - matches iOS WizardInstructionBlock + WizardQuestionBlock */}
             {nlsState === NLSState.InitialAssessment && (
               <WizardCard
@@ -1063,6 +1060,10 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
               </>
             )}
 
+            </div>
+            </div>
+
+            <div className="space-y-4 wide:space-y-0 wide:grid wide:grid-cols-2 wide:gap-4 wide:items-start">
             {/* ===== ADVANCED PROCEDURES (matches iOS - always visible during active) ===== */}
             <div className="p-4 bg-card rounded-xl shadow-sm space-y-3">
               <h3 className="text-center font-semibold text-muted-foreground">Advanced Procedures</h3>
@@ -1108,7 +1109,10 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
             )}
 
             {/* Event Log */}
-            <NLSEventLog events={events} />
+            <div className={isPreterm ? undefined : 'wide:col-span-2'}>
+              <NLSEventLog events={events} />
+            </div>
+            </div>
           </div>
         )}
 
@@ -1135,7 +1139,7 @@ const NewbornLifeSupport: React.FC<NewbornLifeSupportProps> = ({ onBack, onTrans
 
       {/* ===== BOTTOM CONTROLS (matches iOS BottomControlsView) ===== */}
       {arrestState !== NLSArrestState.Pending && (
-        <div className="fixed bottom-0 left-0 right-0 p-3 pb-[72px] bg-background/80 backdrop-blur-md border-t border-border z-10">
+        <div className="fixed bottom-0 left-0 right-0 p-3 pb-[72px] wide-short:py-1.5 bg-background/80 backdrop-blur-md border-t border-border z-10">
           <div className="flex space-x-3">
             {isStopped ? (
               <>
@@ -1286,11 +1290,11 @@ const WizardCard: React.FC<{
   question: string;
   actions: React.ReactNode;
 }> = ({ label, title, bullets, question, actions }) => (
-  <div className="p-4 bg-card rounded-2xl shadow-sm space-y-3">
+  <div className="p-4 wide-short:p-3 bg-card rounded-2xl shadow-sm space-y-3 wide-short:space-y-2">
     <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">{label}</p>
-    <h2 className="text-xl font-extrabold leading-tight text-foreground">{title}</h2>
+    <h2 className="text-xl wide-short:text-lg font-extrabold leading-tight text-foreground">{title}</h2>
     {bullets.length > 0 && (
-      <div className="space-y-2 pt-1">
+      <div className="space-y-2 pt-1 wide-short:space-y-0.5 wide-short:pt-0">
         {bullets.map((b, i) => (
           <div key={i} className="flex items-start space-x-2 text-sm">
             <ChevronRight size={10} className="text-tone-accent mt-1.5 flex-shrink-0 font-black" />
@@ -1300,8 +1304,8 @@ const WizardCard: React.FC<{
       </div>
     )}
     {question && (
-      <div className="border-t border-border pt-3">
-        <p className="text-sm font-bold text-center mb-3 text-foreground">{question}</p>
+      <div className="border-t border-border pt-3 wide-short:pt-2">
+        <p className="text-sm font-bold text-center mb-3 wide-short:mb-0 text-foreground">{question}</p>
       </div>
     )}
     {actions}
@@ -1362,7 +1366,7 @@ const NLSActionButton: React.FC<{
 const NLSEventLog: React.FC<{ events: NLSEvent[] }> = ({ events }) => (
   <div className="p-4 bg-card rounded-xl shadow-sm space-y-3">
     <h3 className="font-semibold text-muted-foreground">Event Log</h3>
-    <div className="space-y-2 max-h-60 overflow-y-auto font-mono text-sm">
+    <div className="space-y-2 max-h-60 wide:max-h-none overflow-y-auto font-mono text-sm">
       {events.length === 0 ? (
         <p className="text-muted-foreground italic">No events logged yet.</p>
       ) : (

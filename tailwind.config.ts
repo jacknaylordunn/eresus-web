@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 export default {
   darkMode: ["class"],
@@ -139,5 +140,16 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // Arrest screen layouts (match iOS ArrestLayout). Sizes are of the whole window, so header and content agree.
+    plugin(({ addVariant }) => {
+      const wide = "(min-width: 520px) and (orientation: landscape)";
+      addVariant("short", "@media (orientation: portrait) and (max-height: 700px)");
+      addVariant("wide", `@media ${wide}`);
+      addVariant("wide-short", `@media ${wide} and (max-height: 439px)`);
+      addVariant("wide-tall", `@media ${wide} and (min-height: 740px)`);
+      addVariant("wide3", `@media ${wide} and (min-width: 1032px)`);
+    }),
+  ],
 } satisfies Config;

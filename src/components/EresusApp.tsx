@@ -4224,7 +4224,7 @@ const ActionButton: React.FC<ActionButtonProps> = ({
       }}
       disabled={disabled}
       className={`
-        flex items-center justify-center space-x-2 w-full px-4 rounded-xl
+        flex items-center justify-center space-x-2 w-full px-4 wide-short:px-2 rounded-xl
         font-semibold
         transition-all duration-150 ease-out
         active:scale-95 active:brightness-90
@@ -4375,12 +4375,13 @@ const HeaderView: React.FC<{ onAddTime?: () => void }> = ({ onAddTime }) => {
 
   return (
     <div
-      className={`relative z-10 px-4 pt-3 pb-3 shadow-md transition-colors duration-300 ${headerBg} ${showsDue ? "cursor-pointer" : ""}`}
+      className={`relative z-10 px-4 pt-3 pb-3 wide:py-2 shadow-md transition-colors duration-300 ${headerBg} ${showsDue ? "cursor-pointer" : ""}`}
       onClick={handleHeaderTap}
     >
-      {/* The same height in every state, so the screen below never jumps when the buttons go or a check falls due. */}
-      <div className="flex justify-between items-start gap-2 h-[104px]">
-        <div className={`flex flex-col items-start gap-1.5 min-w-0 ${showsDue ? "text-white" : "text-gray-900 dark:text-white"}`}>
+      {/* The same height in every state, so the screen below never jumps when the buttons go or a check falls due.
+          When wide it is one row, with the counters in the middle (matches iOS). */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 wide:grid-cols-[auto_minmax(0,1fr)_auto] wide:items-center wide:gap-x-6 wide:h-16">
+        <div className={`flex flex-col items-start gap-1.5 min-w-0 h-[104px] wide:h-auto wide:gap-1 ${showsDue ? "text-white" : "text-gray-900 dark:text-white"}`}>
           {showsDue ? (
             <>
               {/* The whole header is the button now; say so in words, not just colour. */}
@@ -4389,8 +4390,10 @@ const HeaderView: React.FC<{ onAddTime?: () => void }> = ({ onAddTime }) => {
             </>
           ) : (
             <>
-              <h1 className="text-2xl font-bold leading-tight">eResus</h1>
-              <StateBadge />
+              <div className="flex flex-col items-start gap-1.5 wide:flex-row wide:items-center wide:gap-2">
+                <h1 className="text-2xl font-bold leading-tight">eResus</h1>
+                <StateBadge />
+              </div>
               {/* Under the badge, where there's room, rather than adding a row to the header. */}
               {(arrestState === ArrestState.Active || arrestState === ArrestState.Pending) && !isTimerPaused && (
                 <TimeOffsetButtons
@@ -4404,7 +4407,7 @@ const HeaderView: React.FC<{ onAddTime?: () => void }> = ({ onAddTime }) => {
           )}
         </div>
 
-        <div className="flex flex-col items-end flex-shrink-0">
+        <div className="flex flex-col items-end flex-shrink-0 wide:col-start-3 wide:row-start-1">
           {arrestState === ArrestState.Rosc && roscTime !== null ? (
             <>
               {/* After ROSC the time that matters most is since ROSC; the arrest clock stays alongside. */}
@@ -4428,27 +4431,27 @@ const HeaderView: React.FC<{ onAddTime?: () => void }> = ({ onAddTime }) => {
             </>
           )}
         </div>
-      </div>
 
-      {/* Stats Row. Tapping it adds shocks and drugs given before eResus was started. */}
-      {arrestState !== ArrestState.Pending && (
-        <button
-          type="button"
-          tabIndex={canAddBeforeEResus ? 0 : -1}
-          className={`block w-full mt-2 text-left ${canAddBeforeEResus ? "" : "pointer-events-none"}`}
-          aria-describedby={canAddBeforeEResus ? "before-eresus-hint" : undefined}
-          onClick={(e) => {
-            if (!canAddBeforeEResus) return;
-            e.stopPropagation();
-            setShowBeforeEResus(true);
-          }}
-        >
-          <StatsRow />
-          <span id="before-eresus-hint" className="sr-only">
-            Add shocks or drugs given before eResus was started
-          </span>
-        </button>
-      )}
+        {/* Stats Row. Tapping it adds shocks and drugs given before eResus was started. */}
+        {arrestState !== ArrestState.Pending && (
+          <button
+            type="button"
+            tabIndex={canAddBeforeEResus ? 0 : -1}
+            className={`block w-full col-span-2 mt-2 text-left wide:col-span-1 wide:col-start-2 wide:row-start-1 wide:mt-0 ${canAddBeforeEResus ? "" : "pointer-events-none"}`}
+            aria-describedby={canAddBeforeEResus ? "before-eresus-hint" : undefined}
+            onClick={(e) => {
+              if (!canAddBeforeEResus) return;
+              e.stopPropagation();
+              setShowBeforeEResus(true);
+            }}
+          >
+            <StatsRow />
+            <span id="before-eresus-hint" className="sr-only">
+              Add shocks or drugs given before eResus was started
+            </span>
+          </button>
+        )}
+      </div>
       {/* Outside the header, so the backdrop isn't under the bottom bar and its taps don't reach the header. */}
       {createPortal(
         <div onClick={(e) => e.stopPropagation()}>
@@ -4729,7 +4732,7 @@ const CPRTimerView: React.FC<{ onVoiceTranscript?: (candidates: string[]) => voi
 
   return (
     <div
-      className={`relative w-52 h-52 ${
+      className={`relative w-52 h-52 short:w-36 short:h-36 wide-short:w-[120px] wide-short:h-[120px] wide-tall:w-[290px] wide-tall:h-[290px] ${
         voiceAvailable ? "select-none touch-none rounded-full motion-safe:transition-transform motion-safe:duration-200" : ""
       } ${isPressed ? "motion-safe:scale-[0.94]" : ""}`}
       {...pushToTalk}
@@ -4773,23 +4776,23 @@ const CPRTimerView: React.FC<{ onVoiceTranscript?: (candidates: string[]) => voi
         {isDue ? (
           // Overdue: how late the check is comes first; the next cycle stays visible, smaller (matches iOS).
           <>
-            <span className="text-xs font-bold uppercase text-tone-danger">Check due</span>
-            <span className="font-mono font-bold text-4xl text-tone-danger">+{TimeFormatter.format(rhythmCheckOverdue ?? 0)}</span>
-            <span className="text-xs font-semibold tabular-nums text-gray-500 dark:text-gray-400">
+            <span className="text-xs short:text-[11px] wide-short:text-[10px] wide-tall:text-base font-bold uppercase text-tone-danger">Check due</span>
+            <span className="font-mono font-bold text-4xl short:text-2xl wide-short:text-xl wide-tall:text-5xl text-tone-danger">+{TimeFormatter.format(rhythmCheckOverdue ?? 0)}</span>
+            <span className="text-xs short:text-[11px] wide-short:text-[10px] wide-tall:text-base font-semibold tabular-nums text-gray-500 dark:text-gray-400">
               next {TimeFormatter.format(Math.max(0, cprTime))}
             </span>
           </>
         ) : (
           <>
             <span
-              className={`font-mono font-bold text-5xl ${
+              className={`font-mono font-bold text-5xl short:text-3xl wide-short:text-2xl wide-tall:text-6xl ${
                 isPausedForCheck ? "text-gray-500 dark:text-gray-400" : isEnding ? "text-tone-danger" : "text-gray-900 dark:text-white"
               }`}
             >
               {TimeFormatter.format(Math.max(0, cprTime))}
             </span>
             {/* "Analysing", not "Paused", so it can't be mistaken for the arrest clock being paused. */}
-            <span className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400">
+            <span className="text-xs short:text-[11px] wide-short:text-[10px] wide-tall:text-base font-semibold uppercase text-gray-500 dark:text-gray-400">
               {isPausedForCheck ? "Analysing" : "CPR Cycle"}
             </span>
           </>
@@ -5078,6 +5081,66 @@ const MetronomeIcon: React.FC<{ size?: number }> = ({ size = 24 }) => (
 );
 
 
+// Wider than tall; must match the "wide" and "wide-short" variants in tailwind.config.ts.
+const WIDE_ARREST_SCREEN = "(min-width: 520px) and (orientation: landscape)";
+// A short landscape screen hasn't the height to centre the rhythm buttons.
+const scrollBlock = (): ScrollLogicalPosition =>
+  window.matchMedia(`${WIDE_ARREST_SCREEN} and (max-height: 439px)`).matches ? "start" : "center";
+
+// The checklist, event log and guidelines. One under another, or in columns when the screen is wider than tall:
+// the guidelines go under the shorter of the other two, so they start below the log and move below the checklist as
+// it fills. With room for three columns they sit in the middle. The log is always on the right (matches iOS).
+const ReferenceLayout: React.FC<{ checklist?: React.ReactNode; log: React.ReactNode; guidelines: React.ReactNode }> = ({
+  checklist,
+  log,
+  guidelines,
+}) => {
+  const checklistRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const [isLogTaller, setIsLogTaller] = useState(false);
+  useEffect(() => {
+    const checklistEl = checklistRef.current;
+    const logEl = logRef.current;
+    if (!checklistEl || !logEl || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setIsLogTaller(logEl.offsetHeight > checklistEl.offsetHeight));
+    observer.observe(checklistEl);
+    observer.observe(logEl);
+    return () => observer.disconnect();
+  }, []);
+  const hasChecklist = checklist !== undefined;
+
+  return (
+    <div
+      className={`flex flex-col gap-4 wide:grid wide:grid-cols-2 wide:items-start ${
+        hasChecklist ? "wide:grid-rows-[auto_1fr] wide3:grid-cols-3 wide3:grid-rows-1" : ""
+      }`}
+    >
+      {hasChecklist && (
+        <div ref={checklistRef} className={`min-w-0 wide:col-start-1 wide:row-start-1 ${isLogTaller ? "" : "wide:row-span-2 wide3:row-span-1"}`}>
+          {checklist}
+        </div>
+      )}
+      <div
+        ref={logRef}
+        className={`min-w-0 wide:col-start-2 wide:row-start-1 ${
+          hasChecklist ? `wide3:col-start-3 ${isLogTaller ? "wide:row-span-2 wide3:row-span-1" : ""}` : ""
+        }`}
+      >
+        {log}
+      </div>
+      <div
+        className={`min-w-0 ${
+          !hasChecklist
+            ? "wide:col-start-1 wide:row-start-1"
+            : `${isLogTaller ? "wide:col-start-1" : "wide:col-start-2"} wide:row-start-2 wide3:col-start-2 wide3:row-start-1`
+        }`}
+      >
+        {guidelines}
+      </div>
+    </div>
+  );
+};
+
 const ActiveArrestContentView: React.FC<{
   onShowPdf: (pdf: PDFIdentifiable) => void;
   onShowOtherDrugs: () => void;
@@ -5104,6 +5167,7 @@ const ActiveArrestContentView: React.FC<{
     shouldShowLidocaineReminder,
     events,
     reversibleCauses,
+    toggleChecklistItemCompletion,
     isTimerPaused,
     isLastAdrenalineTimeUnknown,
     setLastAdrenaline,
@@ -5131,54 +5195,75 @@ const ActiveArrestContentView: React.FC<{
   useEffect(() => {
     if (previousUiStateRef.current === uiState) return;
     previousUiStateRef.current = uiState;
+    // Side by side, the ring and the drugs share the top of the screen, so both are in view after the check.
+    const isWide = window.matchMedia(WIDE_ARREST_SCREEN).matches;
     const target =
       uiState !== UIState.Default
         ? "arrest-primary-action"
-        : isAdrenalineHighlighted || isAmiodaroneHighlighted || shouldShowLidocaineReminder
+        : isWide
+          ? "arrest-top"
+          : isAdrenalineHighlighted || isAmiodaroneHighlighted || shouldShowLidocaineReminder
           ? "arrest-medications"
           : null;
     if (!target) return;
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(target)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    document.getElementById(target)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: target === "arrest-top" ? "start" : scrollBlock() });
   }, [uiState, isAdrenalineHighlighted, isAmiodaroneHighlighted, shouldShowLidocaineReminder]);
 
+  // Turning the phone mid-check keeps the rhythm or shock buttons in view (matches iOS).
+  useEffect(() => {
+    if (uiState === UIState.Default) return;
+    const wide = window.matchMedia(WIDE_ARREST_SCREEN);
+    const onChange = () =>
+      requestAnimationFrame(() => document.getElementById("arrest-primary-action")?.scrollIntoView({ block: scrollBlock() }));
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, [uiState]);
+
   return (
-    <div className={`p-4 space-y-4 pb-36 transition-opacity ${isTimerPaused ? "opacity-50 pointer-events-none" : ""}`}>
-      {/* Room between the header, the ring and Analyse Rhythm: 24 px each side (matches iOS). */}
-      <div className="relative flex justify-center pt-2 pb-2">
-        <CPRTimerView onVoiceTranscript={props.onVoiceTranscript} />
-        <button
-          onClick={toggleMetronome}
-          aria-label={isMetronomeOn ? "Turn metronome off" : "Turn metronome on"}
-          className={`absolute bottom-4 right-4 w-12 h-12 rounded-full flex items-center justify-center
+    <div className={`p-4 wide-short:pt-2 space-y-4 pb-36 transition-opacity ${isTimerPaused ? "opacity-50 pointer-events-none" : ""}`}>
+      {/* When wider than tall the drugs sit beside the ring, the same on every device (matches iOS). */}
+      <div id="arrest-top" className="scroll-mt-4 flex flex-col gap-6 short:gap-4 wide:grid wide:grid-cols-2 wide:items-start wide-short:pt-1">
+        <div className="min-w-0 space-y-4 short:space-y-3 wide-short:space-y-2">
+          {/* Room between the header, the ring and Analyse Rhythm: 24 px each side (matches iOS). */}
+          <div className="relative flex justify-center pt-2 pb-2 short:py-0 wide-short:py-0">
+            <CPRTimerView onVoiceTranscript={props.onVoiceTranscript} />
+            <button
+              onClick={toggleMetronome}
+              aria-label={isMetronomeOn ? "Turn metronome off" : "Turn metronome on"}
+              className={`absolute bottom-4 right-4 wide-short:bottom-0 w-12 h-12 rounded-full flex items-center justify-center
           shadow-lg transition-colors
           ${isMetronomeOn ? "bg-tone-accent text-tone-on-accent" : "bg-white dark:bg-gray-700 text-tone-accent"}`}
-        >
-          <MetronomeIcon size={24} />
-        </button>
-        <VoicePromptButton enabled={voicePromptsEnabled} className="bottom-4 left-4" />
+            >
+              <MetronomeIcon size={24} />
+            </button>
+            <VoicePromptButton enabled={voicePromptsEnabled} className="bottom-4 left-4 wide-short:bottom-0" />
+          </div>
+          <VoiceListeningStatus />
+
+          {isTraumaArrest && <HOTTCard compact onOpen={props.onShowTrauma} />}
+
+          {isLastAdrenalineTimeUnknown && <AdrenalineTimeUnknownView totalTime={totalArrestTime} onSelect={setLastAdrenaline} />}
+
+          <ActionGridView {...props} section="primary" />
+        </div>
+
+        <ActionGridView {...props} section="rest" />
       </div>
-      <VoiceListeningStatus />
 
-      {isTraumaArrest && (
-        <HOTTCard compact onOpen={props.onShowTrauma} />
-      )}
-
-      {isLastAdrenalineTimeUnknown && <AdrenalineTimeUnknownView totalTime={totalArrestTime} onSelect={setLastAdrenaline} />}
-
-      <ActionGridView {...props} />
-
-      <ChecklistView
-        title="Reversible Causes (4 H's & 4 T's)"
-        items={reversibleCauses}
-        onToggle={useArrest().toggleChecklistItemCompletion}
-        onHypothermiaClick={props.onShowHypothermia}
+      <ReferenceLayout
+        checklist={
+          <ChecklistView
+            title="Reversible Causes (4 H's & 4 T's)"
+            items={reversibleCauses}
+            onToggle={toggleChecklistItemCompletion}
+            onHypothermiaClick={props.onShowHypothermia}
+          />
+        }
+        log={<EventLogView events={events} />}
+        // Last but for Transfer, so a scroll to the bottom always finds them.
+        guidelines={<GuidelinesView onShowPdf={props.onShowPdf} guidelines={guidelinesDuring(isPaediatric, isTraumaArrest)} />}
       />
-
-      <EventLogView events={events} />
-
-      {/* Last but for Transfer, so a scroll to the bottom always finds them. */}
-      <GuidelinesView onShowPdf={props.onShowPdf} guidelines={guidelinesDuring(isPaediatric, isTraumaArrest)} />
 
       <TransferArrestPill />
     </div>
@@ -5379,8 +5464,10 @@ const RoscView: React.FC<{
         </div>
       </div>
 
-      <EventLogView events={events} />
-      <GuidelinesView onShowPdf={onShowPdf} guidelines={guidelinesAfterROSC(isPaediatric, hasTraumaContext)} />
+      <ReferenceLayout
+        log={<EventLogView events={events} />}
+        guidelines={<GuidelinesView onShowPdf={onShowPdf} guidelines={guidelinesAfterROSC(isPaediatric, hasTraumaContext)} />}
+      />
       <TransferArrestPill />
 
       <ObservationSheet
@@ -5551,6 +5638,8 @@ const ActionGridView: React.FC<{
   onLogLidocaine: () => void;
   onShowTOR: () => void;
   onShowTrauma: () => void;
+  /** The rhythm check and shock buttons, or everything else, so a wide screen can put them side by side. */
+  section: "primary" | "rest";
 }> = (props) => {
   const {
     traumaInterventionCount,
@@ -5588,9 +5677,8 @@ const ActionGridView: React.FC<{
     props.onShowVascularAccess();
   };
 
-  return (
-    <div className="space-y-6">
-      <div id="arrest-primary-action" className="space-y-6 scroll-mt-4">
+  if (props.section === "primary") return (
+      <div id="arrest-primary-action" className="space-y-6 wide-short:space-y-2 scroll-mt-4">
       {/* Rhythm Analysis */}
       {uiState === UIState.Default && (
         <ActionButton
@@ -5598,14 +5686,14 @@ const ActionGridView: React.FC<{
           tone="primary"
           highlight={isRhythmCheckDue ? "handsOff" : undefined}
           icon={<Activity size={20} />}
-          height="h-16"
+          height="h-16 wide-short:h-12"
           fontSize="text-lg"
           onClick={analyseRhythm}
         />
       )}
       {uiState === UIState.Analyzing && (
-        <div className="p-4 bg-white dark:bg-gray-800 rounded-xl shadow-lg space-y-3">
-          <h3 className="text-center font-semibold text-gray-700 dark:text-gray-300">Select Rhythm</h3>
+        <div className="p-4 wide-short:p-3 bg-white dark:bg-gray-800 rounded-xl shadow-lg space-y-3 wide-short:space-y-2">
+          <h3 className="wide-short:hidden text-center font-semibold text-gray-700 dark:text-gray-300">Select Rhythm</h3>
           <div className="grid grid-cols-2 gap-3">
             <ActionButton
               title="VF"
@@ -5660,10 +5748,14 @@ const ActionGridView: React.FC<{
         </div>
       )}
       </div>
+  );
 
+  return (
+    <div className="min-w-0 space-y-6 short:space-y-4 wide-short:space-y-3">
       {/* Medications */}
-      <div id="arrest-medications" className="space-y-3">
-        <h3 className="text-center font-semibold text-gray-700 dark:text-gray-300">Medications</h3>
+      <div id="arrest-medications" className="space-y-3 short:space-y-0 wide-short:space-y-0">
+        {/* No room for a title above the drugs on a short screen (matches iOS). */}
+        <h3 className="short:hidden wide-short:hidden text-center font-semibold text-gray-700 dark:text-gray-300">Medications</h3>
         <div className="grid grid-cols-2 gap-3">
           <ActionButton
             title="Adrenaline"
@@ -5853,7 +5945,7 @@ const EventLogView: React.FC<{ events: Event[] }> = ({ events }) => {
   return (
     <div className="p-4 bg-white dark:bg-gray-800 rounded-xl shadow-lg space-y-2">
       <h3 className="font-semibold text-gray-700 dark:text-gray-300">Event Log</h3>
-      <div className="space-y-2 max-h-60 overflow-y-auto font-mono text-sm">
+      <div className="space-y-2 max-h-60 wide:max-h-none overflow-y-auto font-mono text-sm">
         {sortedEvents.map((event, index) => (
           <div key={index} className="flex">
             <span className={`font-bold w-16 flex-shrink-0 ${getEventTypeColor(event.type)}`}>
@@ -5985,7 +6077,7 @@ const BottomControlsView: React.FC<{
   // Tinted rather than solid, so they don't compete with Analyse Rhythm or Deliver Shock above.
   return (
     <div
-      className={`fixed bottom-0 left-0 right-0 p-3 ${tabBarHidden ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-[72px]"} bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 z-10`}
+      className={`fixed bottom-0 left-0 right-0 p-3 wide-short:pt-1.5 ${tabBarHidden ? "pb-[max(0.75rem,env(safe-area-inset-bottom))] wide-short:pb-[max(0.375rem,env(safe-area-inset-bottom))]" : "pb-[72px]"} bg-white/80 dark:bg-gray-900/80 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 z-10`}
     >
       <div className="flex space-x-3">
         {isTimerPaused ? (
@@ -6619,7 +6711,8 @@ const ArrestView: React.FC<{
     <div className="flex flex-col h-full">
       <HeaderView onAddTime={showBeforeEResusHint} />
 
-      <div className="flex-grow overflow-y-auto bg-gray-100 dark:bg-gray-900">
+      {/* Keyed so each state starts at its top: after ROSC, "Patient Re-Arrested" and the observations are in view. */}
+      <div key={viewModel.arrestState} className="flex-grow overflow-y-auto bg-gray-100 dark:bg-gray-900">
         {viewModel.arrestState === ArrestState.Pending && (
           <PendingView onShowPdf={onShowPdf} onShowNewborn={onShowNewborn} needsSetup={needsSetup} onStartSetup={onStartSetup} />
         )}
@@ -6664,7 +6757,10 @@ const ArrestView: React.FC<{
             const dy = e.changedTouches[0].clientY - start.y;
             if (Math.abs(dx) > 60 || dy > 30) setVoiceFeedback(null);
           }}
-          className={`mx-3 mb-2 flex items-center gap-3 p-3 rounded-xl shadow text-sm cursor-pointer ${
+          // Above the bottom bar. On a wide screen it sits to the right, so the countdown and Analyse Rhythm stay clear.
+          className={`fixed z-10 inset-x-3 ${
+            viewModel.arrestState === ArrestState.Ended ? "bottom-36" : "bottom-[calc(80px+env(safe-area-inset-bottom))]"
+          } wide:left-auto wide:w-[344px] wide:max-w-[calc(50%-1.5rem)] flex items-center gap-3 p-3 rounded-xl shadow text-sm cursor-pointer ${
             voiceFeedback.succeeded ? "bg-tone-tint text-tone-on-tint" : "bg-tone-alert text-tone-on-alert"
           }`}
         >
@@ -6682,7 +6778,7 @@ const ArrestView: React.FC<{
             </button>
           )}
           {voiceFeedback.question !== null && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col wide:flex-row gap-2">
               {([["Yes", true], ["No", false]] as const).map(([label, accepted]) => (
                 <button
                   key={label}
@@ -8048,7 +8144,7 @@ const AppContent: React.FC = () => {
 
         {/* Logbook and Settings aren't needed mid-arrest; hiding the tab bar brings the drugs above the fold. */}
         {!hideTabBar && (
-        <nav className="flex justify-around p-2 bg-card border-t border-border z-20">
+        <nav className={`flex justify-around p-2 bg-card border-t border-border z-20 ${currentTab === "arrest" && showNewborn ? "wide-short:hidden" : ""}`}>
           <TabButton
             label="Arrest"
             icon={<HeartPulse size={24} />}
