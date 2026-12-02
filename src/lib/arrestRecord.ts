@@ -347,11 +347,37 @@ export const currentRhythm = (events: { message: string; type: string }[]): stri
   return null;
 };
 
-export const currentRhythmLine = (current: string | null, initial: string | null): string =>
-  `Current rhythm: ${current ?? "not named yet"}${initial ? `; initial rhythm: ${initial}` : ""}.`;
+export const EARLIER_RHYTHM_PREFIX = "Rhythm before eResus: ";
 
-export const HYPOTHERMIA_TOR_CAUTION =
-  "Hypothermia recorded: continue resuscitation and convey for rewarming unless senior advice says otherwise.";
+// Whether the first rhythm in the log is truly the presenting one: not if time before eResus was added
+// without saying what the rhythm was then (matches iOS isTorRhythmPresenting).
+export const isTorRhythmPresenting = (timeOffset: number, events: { message: string }[]): boolean =>
+  timeOffset === 0 || events.some((e) => e.message.startsWith(EARLIER_RHYTHM_PREFIX));
+
+export const currentRhythmLine = (current: string | null, initial: string | null, presenting = true): string =>
+  `${presenting ? "Presenting" : "First logged"}: ${initial ?? "not recorded"}${current ? ` · Now: ${current}` : ""}`;
+
+// JRCALC: the first monitored rhythm sets the ToR pathway, whatever the rhythm is now (matches iOS torPathway).
+// Null when the first rhythm was only "non-shockable", which could be PEA or asystole.
+export const torPathway = (initial: string | null): "VF" | "PEA" | "Asystole" | null => {
+  if (!initial) return null;
+  const rhythm = initial.toLowerCase();
+  if (rhythm.startsWith("non-shockable")) return null;
+  if (rhythm.includes("vf") || rhythm.includes("vt") || rhythm.startsWith("shockable")) return "VF";
+  if (rhythm.includes("pea")) return "PEA";
+  if (rhythm.includes("asystole") || rhythm.includes("agonal")) return "Asystole";
+  return null;
+};
+
+// Same wording as the iOS ToR sheet.
+export const TOR_ASYSTOLE_TEXT =
+  "At 45 min, stopping is appropriate unless there's a compelling reason to continue. Can stop sooner if not in best interests.";
+export const TOR_PEA_TEXT =
+  "Convey by 2nd cycle if the cause can't be fixed on scene. At 45 min, consider stopping if reversible causes addressed, rate <40 and QRS >120 ms. Otherwise, senior advice.";
+export const TOR_VF_TEXT =
+  "Refractory: follow local pathway. At 45 min, still shockable: stop only with senior advice. Now asystole, agonal, or PEA <40 with QRS >120 ms: consider stopping once reversible causes addressed.";
+
+export const HYPOTHERMIA_TOR_CAUTION = "Hypothermia recorded: if it is the primary cause, continue resuscitation.";
 
 // Shown at the top of the ToR sheet when something recorded argues for continuing.
 export const torCaution = (causes: { name: string; hypothermiaStatus?: string }[]): string | null => {
@@ -359,8 +385,7 @@ export const torCaution = (causes: { name: string; hypothermiaStatus?: string }[
   return status === "moderate" || status === "severe" ? HYPOTHERMIA_TOR_CAUTION : null;
 };
 
-export const TOR_ADULT_EXCLUSIONS =
-  "Continue resuscitation in hypothermia, suspected overdose or poisoning, and pregnancy, unless senior advice says otherwise.";
+export const TOR_ADULT_EXCLUSIONS = "Always continue: hypothermia as primary cause, suspected overdose or poisoning, pregnancy.";
 
 // What the dose dialog's age category records as the patient's age: years as a bare number ("6"), months kept
 // as months ("6 months"), so an infant isn't recorded as 6 years old. Null records nothing (adult, at birth).

@@ -137,6 +137,12 @@ import {
   completeTask,
   currentRhythm as currentRhythmFrom,
   currentRhythmLine,
+  torPathway,
+  isTorRhythmPresenting,
+  EARLIER_RHYTHM_PREFIX,
+  TOR_ASYSTOLE_TEXT,
+  TOR_PEA_TEXT,
+  TOR_VF_TEXT,
   isPaediatric as isPaediatricFrom,
   meetsTarget,
   TOR_ADULT_EXCLUSIONS,
@@ -2179,8 +2185,9 @@ const useArrestViewModel = () => {
   // A rhythm from before eResus: recorded only, it doesn't start a rhythm check or advise a shock.
   const logEarlierRhythm = (rhythm: string) => {
     saveUndoState();
-    if (initialRhythm === null) setInitialRhythm(rhythm);
-    logAtStart(`Rhythm before eResus: ${rhythm} (estimated)`, EventType.Rhythm);
+    // Came before anything logged in eResus, so it is the presenting rhythm unless an earlier one is recorded.
+    if (!events.some((e) => e.message.startsWith(EARLIER_RHYTHM_PREFIX))) setInitialRhythm(rhythm);
+    logAtStart(`${EARLIER_RHYTHM_PREFIX}${rhythm} (estimated)`, EventType.Rhythm);
   };
 
   const setLastAdrenaline = (minutesAgo: number | null) => {
@@ -3527,7 +3534,7 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
   onClose,
   onConfirmTOR,
 }) => {
-  const { resuscitationTime, timeOffset, initialRhythm, hasTraumaContext, isPaediatric: recordedPaediatric, currentRhythm, torCaution } =
+  const { resuscitationTime, timeOffset, initialRhythm, hasTraumaContext, isPaediatric: recordedPaediatric, currentRhythm, torCaution, events } =
     useArrest();
   // Null when nobody has recorded an age: then both sets of guidance show until Adult or Child is picked here.
   const [chosenPaediatric, setChosenPaediatric] = useState<boolean | null>(null);
@@ -3536,18 +3543,18 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
   }, [isOpen]);
   const knownPaediatric = recordedPaediatric ?? chosenPaediatric;
   const isPaediatric = knownPaediatric ?? false;
-  const thresholdTime = isPaediatric ? 3600 : 2700; // 60 mins vs 45 mins
-
-  // JRCALC ToR rests on the rhythm now, persisting despite ALS, not the first one seen.
-  const rhythmCard = (title: string, matches: string[], text: string, titleClass = "") => {
-    const highlighted = currentRhythm !== null && matches.includes(currentRhythm);
+  // JRCALC: the presenting (first monitored) rhythm sets the pathway.
+  const pathway = torPathway(initialRhythm);
+  const presenting = isTorRhythmPresenting(timeOffset, events);
+  const rhythmCard = (title: string, match: string, text: string, titleClass = "") => {
+    const highlighted = pathway === match;
     return (
       <div className={highlighted ? "p-3 border-2 border-tone-accent rounded-lg bg-tone-tint" : ""}>
         <p className={`font-bold ${titleClass}`}>
           {title}
           {highlighted && (
             <span className="ml-2 text-xs bg-tone-accent text-white px-2 py-0.5 rounded-full uppercase font-bold">
-              Current rhythm
+              {presenting ? "Presenting" : "First logged"}
             </span>
           )}
         </p>
@@ -3563,7 +3570,7 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
           <AlertTriangle size={48} className="text-orange-500 mx-auto" />
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Termination of Resuscitation</h3>
           <p
-            className={`font-semibold ${resuscitationTime >= thresholdTime ? "text-red-600 dark:text-red-400" : "text-gray-700 dark:text-gray-300"}`}
+            className="font-semibold text-gray-700 dark:text-gray-300"
           >
             Resuscitation time: {timeOffset > 0 ? "~" : ""}
             {TimeFormatter.format(resuscitationTime)}
@@ -3619,16 +3626,14 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
             <div className="space-y-3 text-sm text-gray-800 dark:text-gray-200">
               {/* Same wording as the iOS ToR sheet. */}
               <ul className="space-y-2">
+                <li>• Convey to ED with resuscitation continuing.</li>
                 <li>
-                  • Consider termination after <strong>60 minutes</strong> of resuscitation.
+                  • Only if rapid conveyance or effective ALS isn't possible: get early senior advice; consider stopping at{" "}
+                  <strong>60 min</strong> from first crew arrival. Usually after prolonged asystole.
                 </li>
+                <li>• Decide with the team and family. Still convey to ED unless a care plan says otherwise.</li>
                 <li>
-                  • Ceasing resuscitation on scene should only be considered if senior clinicians are present or senior
-                  advice has been sought.
-                </li>
-                <li>• The child must still be conveyed to an ED unless a care plan states otherwise.</li>
-                <li>
-                  • Resuscitation should always be continued in hypothermia, suspected overdose or poisoning, and pregnancy.
+                  • <strong>Always continue:</strong> hypothermia as primary cause, suspected overdose or poisoning, pregnancy.
                 </li>
               </ul>
             </div>
@@ -3641,23 +3646,10 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
               JRCALC Adult
             </h4>
             <div className="space-y-4 text-sm text-gray-800 dark:text-gray-200">
-              <p className="text-xs text-gray-500 dark:text-gray-400">{currentRhythmLine(currentRhythm, initialRhythm)}</p>
-              {rhythmCard(
-                "Asystole",
-                ["Asystole"],
-                "Discontinue at any point if inappropriate. At 45 mins, cessation is appropriate unless there is a compelling reason to continue.",
-              )}
-              {rhythmCard(
-                "PEA",
-                ["PEA"],
-                "At 45 mins, consider cessation if rate <40 bpm and QRS width >120msecs. Otherwise, seek advice.",
-              )}
-              {rhythmCard(
-                "VF / VT",
-                ["VF", "VT"],
-                "Follow local pathway for refractory arrest. Seek advice at 45 mins. Cessation may be appropriate.",
-                "text-tone-accent",
-              )}
+              <p className="text-xs text-gray-500 dark:text-gray-400">{currentRhythmLine(currentRhythm, initialRhythm, presenting)}</p>
+              {rhythmCard("Agonal / Asystole", "Asystole", TOR_ASYSTOLE_TEXT)}
+              {rhythmCard("PEA", "PEA", TOR_PEA_TEXT)}
+              {rhythmCard("VF / pVT", "VF", TOR_VF_TEXT, "text-tone-accent")}
 
               <hr className="border-gray-300 dark:border-gray-600" />
 
@@ -3665,8 +3657,8 @@ const TORGuidanceModal: React.FC<{ isOpen: boolean; onClose: () => void; onConfi
               <div>
                 <p className="font-bold">ROSC Considerations</p>
                 <ul className="mt-1 space-y-1 list-disc list-inside text-sm">
-                  <li>Transient (&lt;10 mins): Disregard and consider TOR based on guidance above.</li>
-                  <li>Sustained (&gt;10 mins) then re-arrest: Discuss with a senior clinician.</li>
+                  <li>Sustained (10+ min), then re-arrest: senior advice at 45 min.</li>
+                  <li>Transient (&lt;10 min): weigh with other factors.</li>
                 </ul>
               </div>
               <p className="text-xs font-semibold">{TOR_ADULT_EXCLUSIONS}</p>

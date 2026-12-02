@@ -12,6 +12,8 @@ import {
   isTraumaArrest,
   meetsTarget,
   torCaution,
+  torPathway,
+  isTorRhythmPresenting,
   TRAUMA_MARKS_ARREST,
   TRAUMA_OFF_ENTRY,
   TRAUMA_ON_ENTRY,
@@ -62,13 +64,26 @@ describe("review fixes", () => {
     );
     expect(currentRhythm(events)).toBe("VF");
     expect(currentRhythm([])).toBeNull();
-    expect(currentRhythmLine("VF", "Asystole")).toBe("Current rhythm: VF; initial rhythm: Asystole.");
-    expect(currentRhythmLine(null, null)).toBe("Current rhythm: not named yet.");
+    expect(currentRhythmLine("VF", "Asystole")).toBe("Presenting: Asystole · Now: VF");
+    expect(currentRhythmLine(null, null)).toBe("Presenting: not recorded");
+    expect(currentRhythmLine("VF", "Asystole", false)).toBe("First logged: Asystole · Now: VF");
+    expect(isTorRhythmPresenting(0, [])).toBe(true);
+    expect(isTorRhythmPresenting(600, [])).toBe(false);
+    expect(isTorRhythmPresenting(600, [{ message: "Rhythm before eResus: VF (estimated)" }])).toBe(true);
+  });
+
+  it("takes the ToR pathway from the presenting rhythm (JRCALC)", () => {
+    expect(torPathway("VT")).toBe("VF");
+    expect(torPathway("Shockable rhythm")).toBe("VF");
+    expect(torPathway("PEA")).toBe("PEA");
+    expect(torPathway("Asystole")).toBe("Asystole");
+    expect(torPathway("Non-shockable rhythm")).toBeNull();
+    expect(torPathway(null)).toBeNull();
   });
 
   it("warns to continue when hypothermia is recorded", () => {
     expect(torCaution([{ name: "Hypothermia", hypothermiaStatus: "moderate" }])).toBe(
-      "Hypothermia recorded: continue resuscitation and convey for rewarming unless senior advice says otherwise.",
+      "Hypothermia recorded: if it is the primary cause, continue resuscitation.",
     );
     expect(torCaution([{ name: "Hypothermia", hypothermiaStatus: "severe" }])).not.toBeNull();
     expect(torCaution([{ name: "Hypothermia", hypothermiaStatus: "normothermic" }])).toBeNull();
