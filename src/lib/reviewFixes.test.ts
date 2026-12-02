@@ -6,13 +6,15 @@ import {
   checklistToggleEntry,
   currentRhythm,
   currentRhythmLine,
-  isPaediatric,
   hasTraumaContext,
   traumaModeWasSwitchedOff,
   isTraumaArrest,
   meetsTarget,
   torCaution,
   torPathway,
+  isPaediatric,
+  CHILD_POST_MORTEM_STEPS,
+  ADULT_POST_MORTEM_STEPS,
   isTorRhythmPresenting,
   TRAUMA_MARKS_ARREST,
   TRAUMA_OFF_ENTRY,
@@ -70,6 +72,15 @@ describe("review fixes", () => {
     expect(isTorRhythmPresenting(0, [])).toBe(true);
     expect(isTorRhythmPresenting(600, [])).toBe(false);
     expect(isTorRhythmPresenting(600, [{ message: "Rhythm before eResus: VF (estimated)" }])).toBe(true);
+  });
+
+  it("uses the child death steps under 18 (JRCALC)", () => {
+    expect(isPaediatric(null, "15", false, 18)).toBe(true);
+    expect(isPaediatric(null, "15")).toBe(false);
+    expect(isPaediatric(null, "40", false, 18)).toBe(false);
+    expect(isPaediatric(null, "", false, 18)).toBeNull();
+    expect(CHILD_POST_MORTEM_STEPS[0]).toBe("Police informed: all child deaths");
+    expect(ADULT_POST_MORTEM_STEPS.some((s) => s.includes("remove lines"))).toBe(false);
   });
 
   it("takes the ToR pathway from the presenting rhythm (JRCALC)", () => {

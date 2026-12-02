@@ -315,6 +315,33 @@ export const doseNote = (drug: string, dose: string | null, expected: string | n
   return `Check the ${drug} dose: ${isAdult ? "usual adult dose" : "calculated dose for this age"} is ${expected}.`;
 };
 
+// JRCALC care after death. Wording must match iOS (AppConstants.adultPostMortemSteps / childPostMortemSteps).
+export const ADULT_POST_MORTEM_STEPS = [
+  "Expected or unexpected death decided",
+  "Expected: GP to certify; a DNACPR alone isn't enough; ask GP if unsure",
+  "Unexpected: local process, usually coroner",
+  "Airway, lines and repositioning per local protocol",
+  "Equipment and packaging disposed of sensitively",
+  "ToR and VoD times documented, with decision factors",
+  "Bystanders supported, signposted to GP; child witnesses: consider safeguarding referral",
+  "Team debrief offered",
+];
+// Under 18 (infant, child or adolescent): JRCALC's child death process.
+export const CHILD_POST_MORTEM_STEPS = [
+  "Police informed: all child deaths",
+  "Child not left alone with parents",
+  "Expected: follow care plan; earlier than anticipated counts as unexpected",
+  "Unexpected, no clear cause: to paediatric ED with parents, not mortuary, unless police say otherwise",
+  "ED told beforehand, including whether parents are coming",
+  "Multiple birth under 2: surviving siblings to ED",
+  "Airway, lines and repositioning per police and local protocol",
+  "Avoid a body bag where possible",
+  "Equipment and packaging disposed of sensitively",
+  "ToR and VoD times documented, with decision factors",
+  "Siblings and bystanders supported; consider safeguarding referral",
+  "Team debrief offered",
+];
+
 // MARK: Patient and ToR
 
 /**
@@ -322,7 +349,12 @@ export const doseNote = (drug: string, dose: string | null, expected: string | n
  * ToR sheet can ask then rather than guess adult (matches iOS isPaediatric).
  * @param isAdultCategory whether the drug-calculator age category is adult; null when none is set
  */
-export const isPaediatric = (isAdultCategory: boolean | null, ageStr: string, isNewborn = false): boolean | null => {
+export const isPaediatric = (
+  isAdultCategory: boolean | null,
+  ageStr: string,
+  isNewborn = false,
+  childUnder = 13,
+): boolean | null => {
   if (isNewborn) return true;
   // A typed age first: the dosing category "≥12 years / Adult" also covers 12-year-olds, who are
   // children for ToR.
@@ -330,7 +362,7 @@ export const isPaediatric = (isAdultCategory: boolean | null, ageStr: string, is
   if (["month", "week", "day", "newborn"].some((unit) => age.includes(unit))) return true;
   // "12", "12y", "12 years": the leading number is the age in years.
   const years = age.match(/^\d+/);
-  if (years) return Number(years[0]) < 13;
+  if (years) return Number(years[0]) < childUnder;
   if (isAdultCategory !== null) return isAdultCategory ? null : true;
   return null;
 };

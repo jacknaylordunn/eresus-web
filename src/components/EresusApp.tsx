@@ -144,6 +144,8 @@ import {
   TOR_PEA_TEXT,
   TOR_VF_TEXT,
   isPaediatric as isPaediatricFrom,
+  ADULT_POST_MORTEM_STEPS,
+  CHILD_POST_MORTEM_STEPS,
   meetsTarget,
   TOR_ADULT_EXCLUSIONS,
   torCaution as torCautionFrom,
@@ -578,45 +580,13 @@ const AppConstants = {
   postROSCTasksTemplate: (): ChecklistItem[] =>
     POST_ROSC_TASKS.map((task) => ({ ...task, isCompleted: false, hypothermiaStatus: HypothermiaStatus.None })),
 
-  postMortemTasksTemplate: (): ChecklistItem[] => [
-    {
-      id: "reposition",
-      name: "Reposition body & remove lines/tubes",
+  postMortemTasksTemplate: (child = false): ChecklistItem[] =>
+    (child ? CHILD_POST_MORTEM_STEPS : ADULT_POST_MORTEM_STEPS).map((name, index) => ({
+      id: `${child ? "child" : "adult"}-${index}`,
+      name,
       isCompleted: false,
       hypothermiaStatus: HypothermiaStatus.None,
-    },
-    { id: "docs", name: "Complete documentation", isCompleted: false, hypothermiaStatus: HypothermiaStatus.None },
-    {
-      id: "determine",
-      name: "Determine expected/unexpected death",
-      isCompleted: false,
-      hypothermiaStatus: HypothermiaStatus.None,
-    },
-    {
-      id: "coroner",
-      name: "Contact Coroner (if unexpected)",
-      isCompleted: false,
-      hypothermiaStatus: HypothermiaStatus.None,
-    },
-    {
-      id: "handling",
-      name: "Follow local body handling procedure",
-      isCompleted: false,
-      hypothermiaStatus: HypothermiaStatus.None,
-    },
-    {
-      id: "leaflet",
-      name: "Provide leaflet to bereaved relatives",
-      isCompleted: false,
-      hypothermiaStatus: HypothermiaStatus.None,
-    },
-    {
-      id: "donation",
-      name: "Consider organ/tissue donation",
-      isCompleted: false,
-      hypothermiaStatus: HypothermiaStatus.None,
-    },
-  ],
+    })),
 
   vodChecklistTemplate: (): ChecklistItem[] => [
     { id: "ab", name: "A/B: Apnoea / Absent Breathing", isCompleted: false, hypothermiaStatus: HypothermiaStatus.None },
@@ -2854,6 +2824,25 @@ const useArrestViewModel = () => {
       patientAgeCategory === null ? null : patientAgeCategory === PatientAgeCategory.Adult,
       patientAgeStr,
     ),
+    // JRCALC's child death process covers anyone under 18.
+    isUnder18: isPaediatricFrom(
+      patientAgeCategory === null ? null : patientAgeCategory === PatientAgeCategory.Adult,
+      patientAgeStr,
+      false,
+      18,
+    ),
+    // Shows the adult or under-18 steps after death. A step ticked in both lists stays ticked; any other ticked
+    // step is kept at the end, so nothing done is lost (matches iOS).
+    usePostMortemSteps: (child: boolean) =>
+      setPostMortemTasks((tasks) => {
+        const wanted = child ? CHILD_POST_MORTEM_STEPS : ADULT_POST_MORTEM_STEPS;
+        if (tasks.length === wanted.length && tasks.every((t, i) => t.name === wanted[i])) return tasks;
+        const done = new Set(tasks.filter((t) => t.isCompleted).map((t) => t.name));
+        return [
+          ...AppConstants.postMortemTasksTemplate(child).map((t) => ({ ...t, isCompleted: done.has(t.name) })),
+          ...tasks.filter((t) => t.isCompleted && !wanted.includes(t.name)),
+        ];
+      }),
     currentRhythm: currentRhythmFrom(events),
     torCaution: torCautionFrom(reversibleCauses),
     traumaInterventionCount,
@@ -5492,8 +5481,16 @@ const EndedView: React.FC<{
     confirmVOD,
     toggleVodChecklistItem,
     isPaediatric,
+    isUnder18,
+    usePostMortemSteps,
   } = useArrest();
   const [showPLIIE, setShowPLIIE] = useState(false);
+  // Under 18 follows JRCALC's child death process. Asked when no age has been recorded.
+  const [chosenChild, setChosenChild] = useState<boolean | null>(null);
+  const isChild = isUnder18 ?? chosenChild ?? false;
+  useEffect(() => {
+    if (vodConfirmed) usePostMortemSteps(isChild);
+  }, [isChild, vodConfirmed]);
 
   const allVodChecked = vodChecklist.every((item) => item.isCompleted);
 
@@ -5552,10 +5549,38 @@ const EndedView: React.FC<{
         <div className="p-4 bg-white dark:bg-gray-800 rounded-xl shadow-lg space-y-4">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">Care After Death</h3>
 
+          {isUnder18 === null && (
+            <div
+              role="radiogroup"
+              aria-label="Patient"
+              aria-description="No age recorded. Shows the steps for the patient."
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-700"
+            >
+              {[
+                { label: "Adult", value: false },
+                { label: "Under 18", value: true },
+              ].map(({ label, value }) => (
+                <button
+                  key={label}
+                  role="radio"
+                  aria-checked={chosenChild === value}
+                  onClick={() => setChosenChild(value)}
+                  className={`min-h-11 rounded-lg text-sm font-semibold ${
+                    chosenChild === value
+                      ? "bg-white dark:bg-gray-900 text-gray-900 dark:text-white shadow"
+                      : "text-gray-600 dark:text-gray-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="p-3 bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800">
             <p className="text-sm text-red-700 dark:text-red-300">
-              If suspicious or unnatural circumstances are suspected, leave equipment in situ, minimize contamination,
-              and contact the Police.
+              Suspicious or unnatural: police attend; the {isChild ? "child" : "patient"} stays at scene until they say.
+              Leave equipment (SGA, cannulae, IO) in situ, minimise contamination, use body-worn video.
             </p>
           </div>
 
