@@ -171,6 +171,9 @@ import {
   type ROSCObservation,
 } from "@/lib/arrestRecord";
 import { buildSummary } from "@/lib/arrestSummary";
+import { IS_BETA, channelFields, isBetaRecord } from "@/lib/releaseChannel";
+import { caseEnded, caseStarted, reportError } from "@/lib/telemetry";
+import { BetaLayer, BetaSettingsSection, BetaStrip, requestCaseRating } from "./BetaKit";
 
 //============================================================================
 // GLOBAL FIREBASE CONFIG & APP ID
@@ -1063,7 +1066,9 @@ const useArrestViewModel = () => {
     etco2Unit,
   } = useSettings();
   // Nothing is uploaded until the user has actively opted in, even if a stored or cloud-synced flag says otherwise.
-  const researchActive = researchModeEnabled && hasRespondedToResearchTerms;
+  // Tester builds never send research data. The setting itself is left alone: it syncs to the account and the
+  // release app reads it too.
+  const researchActive = !IS_BETA && researchModeEnabled && hasRespondedToResearchTerms;
 
   const savedSession = useRef<any>(null);
   const didRestore = useRef(false);
@@ -1374,6 +1379,7 @@ const useArrestViewModel = () => {
   // Session recovery
   const resumeRecoveredSession = () => {
     if (!savedArrestStateRef.current || !s) return;
+    caseStarted(true);
     setArrestState(s.arrestState);
     setMasterTime(s.masterTime || 0);
     setCprTime(s.cprTime ?? cprCycleDuration);
@@ -1723,6 +1729,7 @@ const useArrestViewModel = () => {
 
   // Core Actions
   const startArrest = (priorEvents?: Event[], priorTimeOffset?: number, priorStartTime?: Date) => {
+    caseStarted();
     saveUndoState();
     voicePromptPlayer.unlock();
     // A mute from the last case shouldn't silently carry into the next one.
@@ -2281,6 +2288,8 @@ const useArrestViewModel = () => {
       // 3: event times count from when the arrest was confirmed, including time before eResus was started.
       // Sessions from older builds added "downtime" that may have been before arrival (matches iOS).
       timingVersion: events.some((e) => e.message.startsWith("Time offset added")) ? 2 : 3,
+      // channel, appVersion, build and platform: lets research leave out tester cases.
+      ...channelFields(),
     };
 
     // Clock times stay in the user's own logbook; the research copy below leaves them out, as iOS does.
@@ -2339,6 +2348,7 @@ const useArrestViewModel = () => {
             timestamp: serverTimestamp(),
             timeBeforeStart: logData.timeBeforeStart,
             timingVersion: logData.timingVersion,
+            ...channelFields(),
           };
           if (roscTime !== null) researchData.roscTime = roscTime;
           if (torTime !== null) researchData.torTime = torTime;
@@ -2358,10 +2368,12 @@ const useArrestViewModel = () => {
           await updateDoc(doc(db, logsCollectionPath, logDocRef.id), { isSynced: true });
         } catch (e) {
           console.error("Error uploading to research collection:", e);
+          reportError(e, "research upload");
         }
       }
     } catch (e) {
       console.error("Error saving log to Firestore, queuing offline: ", e);
+      reportError(e, "save log");
       // Queue for later sync on any Firestore failure
       addToOfflineLogQueue({
         logData,
@@ -2375,8 +2387,17 @@ const useArrestViewModel = () => {
   };
 
   const performReset = async (shouldSaveLog: boolean, shouldCopy: boolean) => {
+    const caseOutcome =
+      arrestState === ArrestState.Rosc ? "ROSC" : arrestState === ArrestState.Ended ? "Resuscitation stopped" : "Unknown";
+    const caseEvents = events;
+    const caseDuration = totalArrestTime;
+    const hadCase = startTimeRef.current !== null;
     if (shouldSaveLog && startTimeRef.current) {
       await saveLogToDatabase();
+    }
+    if (hadCase) {
+      caseEnded({ db, uid: userId ?? null, outcome: caseOutcome, durationSeconds: caseDuration, events: caseEvents, saved: shouldSaveLog });
+      if (shouldSaveLog && caseEvents.length > 0) requestCaseRating();
     }
     if (shouldCopy) {
       copySummaryToClipboard();
@@ -2446,7 +2467,8 @@ const useArrestViewModel = () => {
           await addDoc(collection(db, `${logsCollectionPath}/${logDocRef.id}/events`), event);
         }
 
-        if (entry.researchModeEnabled) {
+        // A case saved by a tester build is never sent for research.
+        if (entry.researchModeEnabled && !isBetaRecord(entry.logData)) {
           try {
             const researchData: any = {
               startTime: Timestamp.fromDate(new Date(entry.logData.startTime)),
@@ -2514,6 +2536,8 @@ const useArrestViewModel = () => {
       const snapshot = await getDocs(q);
       for (const logDoc of snapshot.docs) {
         const data = logDoc.data();
+        // Cases from a tester build (on any device signed in to this account) stay out of research.
+        if (isBetaRecord(data)) continue;
         try {
           const researchData: any = {
             startTime: data.startTime,
@@ -2680,6 +2704,7 @@ const useArrestViewModel = () => {
 
       stopTimer();
       startTimeRef.current = session.startTime;
+      caseStarted(true);
       cprCycleStartTimeRef.current = session.cprCycleStartTime;
       lastAdrenalineTimeRef.current = session.lastAdrenalineTime;
       shockCountForAmiodarone1Ref.current = session.shockCountForAmiodarone1;
@@ -7054,8 +7079,13 @@ const LogbookView: React.FC = () => {
           >
             <div className="flex justify-between items-start">
               <div onClick={() => openLog(log)} className="flex-grow text-left cursor-pointer">
-                <h3 className="font-semibold text-gray-900 dark:text-white">
+                <h3 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                   {log.startTime.toDate().toLocaleDateString()}
+                  {isBetaRecord(log) && (
+                    <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/50 dark:text-violet-200 text-[11px] font-semibold">
+                      Beta
+                    </span>
+                  )}
                 </h3>
                 <p className="text-sm text-gray-600 dark:text-gray-400">
                   {log.startTime.toDate().toLocaleTimeString()}
@@ -7517,6 +7547,8 @@ const SettingsView: React.FC = () => {
       </div>
 
       <div className="flex-grow overflow-y-auto bg-gray-100 dark:bg-gray-900 p-4 space-y-6">
+        <BetaSettingsSection />
+
         {/* Account */}
         <div className="p-4 bg-white dark:bg-gray-800 rounded-xl shadow-lg space-y-4">
           <h3 className="font-semibold text-gray-700 dark:text-gray-300 flex items-center space-x-2">
@@ -7724,6 +7756,11 @@ const SettingsView: React.FC = () => {
             }}
             description="Uploads anonymised logs when an arrest ends, to help improve cardiac arrest outcomes."
           />
+          {IS_BETA && (
+            <p className="text-sm text-violet-700 dark:text-violet-300">
+              Research uploads are paused in the beta. Your choice here is kept for the full release.
+            </p>
+          )}
           {researchModeEnabled && (
             <p className="text-sm text-gray-500 dark:text-gray-400">Age and sex are asked for at the start of each arrest while enrolled.</p>
           )}
@@ -8032,8 +8069,10 @@ const AppContent: React.FC = () => {
   // It runs once the first case has been reset, or from the card on the start screen.
   const hasSeenInstall = !!localStorage.getItem("eResusSeenInstallInstructions");
   const hasSeenAccountPrompt = !!localStorage.getItem("eResusSeenAccountPrompt");
+  // Research is paused in tester builds, so they don't ask for consent.
+  const needsResearchAnswer = !IS_BETA && !hasRespondedToResearchTerms;
   const needsSetup =
-    (!hasSeenInstall && !isStandalone) || (!hasSeenAccountPrompt && isAnonymous) || !hasRespondedToResearchTerms;
+    (!hasSeenInstall && !isStandalone) || (!hasSeenAccountPrompt && isAnonymous) || needsResearchAnswer;
   const [setupInProgress, setSetupInProgress] = useState(false);
 
   const startSetup = () => {
@@ -8047,7 +8086,7 @@ const AppContent: React.FC = () => {
       setShowInstallModal(true);
     } else if (!hasSeenAccountPrompt && isAnonymous) {
       setShowAccountPrompt(true);
-    } else if (!hasRespondedToResearchTerms) {
+    } else if (needsResearchAnswer) {
       // After signing in, wait for their saved settings in case they've already answered on another device.
       if (settingsLoaded) setShowResearchConsent(true);
     } else {
@@ -8062,7 +8101,7 @@ const AppContent: React.FC = () => {
     hasSeenAccountPrompt,
     isStandalone,
     isAnonymous,
-    hasRespondedToResearchTerms,
+    needsResearchAnswer,
     settingsLoaded,
   ]);
 
@@ -8157,6 +8196,7 @@ const AppContent: React.FC = () => {
   return (
     <ArrestContext.Provider value={arrestViewModel}>
       <div className="h-screen w-screen flex flex-col font-sans bg-background">
+        <BetaStrip />
         <main className="flex-grow overflow-hidden">{renderTab()}</main>
 
         {/* Logbook and Settings aren't needed mid-arrest; hiding the tab bar brings the drugs above the fold. */}
@@ -8196,6 +8236,13 @@ const AppContent: React.FC = () => {
         <PatientInfoPromptView
           isOpen={arrestViewModel.showPatientInfoPrompt}
           onClose={() => arrestViewModel.setShowPatientInfoPrompt(false)}
+        />
+        <BetaLayer
+          db={db}
+          uid={userId ?? null}
+          caseRunning={arrestViewModel.arrestState !== ArrestState.Pending || showNewborn}
+          holdWelcome={showWhatsNewOnLaunch || setupInProgress}
+          screen={showNewborn ? "newborn" : currentTab}
         />
       </div>
     </ArrestContext.Provider>

@@ -1,6 +1,17 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
+import { IS_BETA } from "./lib/releaseChannel";
+import { initTelemetry } from "./lib/telemetry";
+
+// Tester builds install as "eResus Beta", with their own name and colour, and report errors and timings.
+if (IS_BETA) {
+  document.title = "eResus Beta";
+  document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-beta.json");
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", "eResus Beta");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#7C3AED");
+  initTelemetry();
+}
 
 createRoot(document.getElementById("root")!).render(<App />);
 
