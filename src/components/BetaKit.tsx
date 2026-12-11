@@ -130,9 +130,9 @@ const useShake = (enabled: boolean, onShake: () => void) => {
 
 // ---- Feedback sheet ----
 const KINDS: { kind: FeedbackKind; label: string }[] = [
-  { kind: "problem", label: "Something's wrong" },
-  { kind: "idea", label: "An idea" },
-  { kind: "good", label: "Something good" },
+  { kind: "problem", label: "Problem" },
+  { kind: "idea", label: "Idea" },
+  { kind: "good", label: "Good" },
 ];
 
 const FeedbackSheet: React.FC<{
