@@ -10,6 +10,10 @@ export default defineConfig(({ mode }) => ({
     port: 8080,
   },
   plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+  define: {
+    // Build number shown to testers and stamped on logs and reports (Netlify sets COMMIT_REF).
+    "import.meta.env.VITE_BUILD_ID": JSON.stringify((process.env.COMMIT_REF || "").slice(0, 7)),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
