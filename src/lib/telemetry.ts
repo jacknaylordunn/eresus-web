@@ -8,7 +8,11 @@ import { addDoc, collection, serverTimestamp, type Firestore } from "firebase/fi
 import { APP_VERSION, BUILD, IS_BETA, RELEASE_CHANNEL, channelFields } from "./releaseChannel";
 import { commandToCheck } from "./voiceToCheck";
 
-const DSN = import.meta.env.VITE_SENTRY_DSN as string | undefined;
+// Sentry project eresus-web (EU data region). A DSN is public by design: it only lets the app send events.
+// VITE_SENTRY_DSN in the deploy's environment overrides it.
+const DSN =
+  (import.meta.env.VITE_SENTRY_DSN as string | undefined) ||
+  "https://0e4acb814c2471e971176f2835ed796b@o4512584947400704.ingest.de.sentry.io/4512584955068496";
 
 export const telemetryEnabled = IS_BETA;
 let sentryStarted = false;
